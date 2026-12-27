@@ -11,11 +11,11 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f172a'/><text x='32' y='42' text-anchor='middle' fill='%23fbbf24' font-family='Arial' font-size='28' font-weight='900'>NG</text></svg>" />
   <title>30 AĞUSTOS ÜRETİM TAKİP — Fabrika Kontrol Sistemi</title>
 
-  <!-- Tailwind CSS & React 18 CDN -->
+  <!-- Tailwind CSS & React 18 CDN (cdnjs) -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.2/babel.min.js"></script>
 
   <style>
     @media (max-width: 640px) {
@@ -813,7 +813,7 @@
         </div>
       );
     }
-function HammaddeSection({ currentUser, logs, setLogs, masseStock, setMasseStock, prodLogs, openLightbox, askDelete, notify }) {
+    function HammaddeSection({ currentUser, logs, setLogs, masseStock, setMasseStock, prodLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
       const [mode, setMode] = useState('ENTRY'); const [editId, setEditId] = useState(null);
       const [date, setDate] = useState(todayISO()); const [shift, setShift] = useState(SHIFTS[1]); const [unit, setUnit] = useState(HAMMADDE_UNITS[0]);
@@ -1180,7 +1180,7 @@ function HammaddeSection({ currentUser, logs, setLogs, masseStock, setMasseStock
         </div>
       );
     }
-function SirlamaSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
+    function SirlamaSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
       const [mode, setMode] = useState('ENTRY'); const [editId, setEditId] = useState(null);
       const [date, setDate] = useState(todayISO()); const [shift, setShift] = useState(SHIFTS[1]); const [line, setLine] = useState(SIRLAMA_LINES[0]);
