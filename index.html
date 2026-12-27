@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Fabrika MES" />
+  <title>Seramik Fabrika Üretim & Kontrol Sistemi (MES)</title>
+
+  <!-- Tailwind CSS & React 18 CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    @media (max-width: 640px) {
+      input, select, textarea { font-size: 16px !important; }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body { -webkit-tap-highlight-color: transparent; }
+  </style>
+
+  <!-- Firebase Hazırlık Sözü -->
+  <script>
+    window.__FB_PROMISE__ = new Promise((resolve, reject) => {
+      window.__resolveFB = resolve;
+      window.__rejectFB = reject;
+    });
+  </script>
+
+  <!-- Firebase 11 Modüler SDK (oauretim Veritabanı Gömülü) -->
+  <script type="module">
+    try {
+      const { initializeApp } = await import('https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js');
+      const { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } = await import('https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js');
+      const { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } = await import('https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js');
+
+      const externalFirebaseConfig = {
+        apiKey: "AIzaSyCFDMNy--8ui_ZIV_qfdEYoI8dIEVHLaXg",
+        authDomain: "oauretim.firebaseapp.com",
+        projectId: "oauretim",
+        storageBucket: "oauretim.firebasestorage.app",
+        messagingSenderId: "860161670827",
+        appId: "1:860161670827:web:91bae14509c72b4e4141ee"
+      };
+
+      const activeConfig = (typeof __firebase_config !== 'undefined')
+        ? JSON.parse(__firebase_config)
+        : externalFirebaseConfig;
+
+      const app = initializeApp(activeConfig);
+      const auth = getAuth(app);
+      const db = getFirestore(app);
+      const appId = (typeof __app_id !== 'undefined') ? __app_id : 'seramik-fabrika-mes';
+
+      window.__resolveFB({
+        auth, db, appId,
+        signInAnonymously, signInWithCustomToken, onAuthStateChanged,
+        collection, doc, setDoc, deleteDoc, onSnapshot
+      });
+    } catch (err) {
+      console.error('Firebase başlatma hatası:', err);
+      window.__rejectFB(err);
+    }
+  </script>
+</head>
+<body class="bg-slate-100 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // =========================================================================
+    // SABİTLER, HATLAR VE TANIMLI FORMEN / YÖNETİM HESAPLARI
+    // =========================================================================
+    const SHIFTS = ['00:00 - 08:00', '08:00 - 16:00', '16:00 - 24:00'];
+    const HAMMADDE_UNITS = ['Değirmen 1', 'Değirmen 2', 'Spray 1', 'Spray 2'];
+    const PRES_LIST = ['Pres-1', 'Pres-2'];
+    const DISK_TYPES = ['DT1', 'DT3', 'DL1', 'DL2', 'DL3', 'DL4'];
+    const MAINT_ITEMS = [
+      'Pres Terminal Değişimi', 'APB Temizliği', 'Plaka Temizliği',
+      'Tambur Temizliği', 'Bant Temizliği', 'Bant Değişimi'
+    ];
+    const SIRLAMA_LINES = ['Sırlama 1', 'Sırlama 2', 'Sırlama 3', 'Sırlama 4'];
+    const FIRIN_LIST = ['Fırın 1', 'Fırın 2'];
+    const PAKET_LINES = ['Paketleme 1', 'Paketleme 2', 'Paketleme 3', 'Paketleme 4'];
+
+    const ROLE_META = {
+      H:  { code: 'H',  label: 'Hammadde Operatörü',  color: 'bg-amber-500 text-white' },
+      PR: { code: 'Pr', label: 'Pres Operatörü',      color: 'bg-blue-600 text-white' },
+      S:  { code: 'S',  label: 'Sırlama Operatörü',   color: 'bg-cyan-600 text-white' },
+      F:  { code: 'F',  label: 'Fırın Operatörü',     color: 'bg-orange-600 text-white' },
+      PA: { code: 'Pa', label: 'Paketleme Operatörü', color: 'bg-emerald-600 text-white' },
+      FO: { code: 'Fo', label: 'Formen / Şef',        color: 'bg-indigo-600 text-white' },
+      Y:  { code: 'Y',  label: 'Yönetim',             color: 'bg-rose-600 text-white' }
+    };
+
+    const PREDEFINED_USERS = [
+      { username: 'fofatih',  fullName: 'Fatih (Formen)',   phone: '05000000001', password: '123456**', role: 'FO' },
+      { username: 'foyusuf',  fullName: 'Yusuf (Formen)',   phone: '05000000002', password: '123456**', role: 'FO' },
+      { username: 'foyasar',  fullName: 'Yaşar (Formen)',   phone: '05000000003', password: '123456**', role: 'FO' },
+      { username: 'fogulhan', fullName: 'Gülhan (Formen)',  phone: '05000000004', password: '123456**', role: 'FO' },
+      { username: 'foaysen',  fullName: 'Ayşen (Formen)',   phone: '05000000005', password: '123456**', role: 'FO' },
+      { username: 'fohalil',  fullName: 'Halil (Formen)',   phone: '05000000006', password: '123456**', role: 'FO' },
+      { username: 'yeren',    fullName: 'Eren Apaydın',     phone: '05000000011', password: 'yonetim*', role: 'Y'  },
+      { username: 'yilyas',   fullName: 'İlyas (Yönetim)',  phone: '05000000012', password: 'yonetim*', role: 'Y'  },
+      { username: 'yeyup',    fullName: 'Eyüp (Yönetim)',   phone: '05000000013', password: 'yonetim*', role: 'Y'  },
+      { username: 'yhakan',   fullName: 'Hakan (Yönetim)',  phone: '05000000014', password: 'yonetim*', role: 'Y'  }
+    ];
+
+    // =========================================================================
+    // YARDIMCI FONKSİYONLAR
+    // =========================================================================
+    const todayISO = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const addDaysISO = (days) => {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const monthStartISO = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+    };
+
+    const isoToTR = (iso) => {
+      if (!iso || typeof iso !== 'string') return '';
+      const p = iso.split('-');
+      return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : iso;
+    };
+
+    const trToISO = (tr) => {
+      if (!tr) return null;
+      const m = tr.trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+      if (!m) return null;
+      const dd = m[1].padStart(2, '0');
+      const mm = m[2].padStart(2, '0');
+      const yyyy = m[3];
+      if (+mm < 1 || +mm > 12 || +dd < 1 || +dd > 31) return null;
+      return `${yyyy}-${mm}-${dd}`;
+    };
+
+    const formatNum = (val, decimals = 2) => {
+      const n = Number(val) || 0;
+      return n.toLocaleString('tr-TR', { minimumFractionDigits: 0, maximumFractionDigits: decimals });
+    };
+
+    const genId = () => `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    const parseSiloTokens = (text) => {
+      if (!text || !text.trim()) return [];
+      return text.trim().split(/[,;\s]+/).map(s => s.trim()).filter(Boolean);
+    };
+
+    const detectRoleFromUsername = (uname, fChoice = 'F') => {
+      const u = (uname || '').trim().toLowerCase();
+      if (!u) return null;
+      if (u.startsWith('pr')) return 'PR';
+      if (u.startsWith('pa')) return 'PA';
+      if (u.startsWith('fo')) return 'FO';
+      if (u.startsWith('h'))  return 'H';
+      if (u.startsWith('s'))  return 'S';
+      if (u.startsWith('y'))  return 'Y';
+      if (u.startsWith('f'))  return fChoice === 'FO' ? 'FO' : 'F';
+      return null;
+    };
+
+    const defaultDeptForRole = (role) => {
+      if (role === 'H')  return 'HAMMADDE';
+      if (role === 'PR') return 'PRES';
+      if (role === 'S')  return 'SIRLAMA';
+      if (role === 'F')  return 'FIRIN';
+      if (role === 'PA') return 'PAKETLEME';
+      if (role === 'Y')  return 'YONETIM';
+      return 'PRES';
+    };
+
+    const compressImageFile = (file) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const MAX = 720;
+          let { width, height } = img;
+          if (width > height && width > MAX) {
+            height = Math.round((height * MAX) / width);
+            width = MAX;
+          } else if (height >= width && height > MAX) {
+            width = Math.round((width * MAX) / height);
+            height = MAX;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.55));
+        };
+        img.onerror = reject;
+        img.src = ev.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+    const buildPareto = (entries) => {
+      const map = {};
+      entries.forEach(({ reason, minutes }) => {
+        const min = Number(minutes) || 0;
+        if (min <= 0) return;
+        const key = (reason || 'Belirtilmemiş').trim() || 'Belirtilmemiş';
+        map[key] = (map[key] || 0) + min;
+      });
+      const arr = Object.entries(map).map(([reason, minutes]) => ({ reason, minutes })).sort((a, b) => b.minutes - a.minutes);
+      const total = arr.reduce((acc, x) => acc + x.minutes, 0);
+      return arr.map(x => ({ ...x, pct: total > 0 ? Math.round((x.minutes / total) * 100) : 0 }));
+    };
+
+    const downloadCSV = (filename, headers, rows) => {
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = '\uFEFF' + [headers.map(esc).join(';'), ...rows.map(r => r.map(esc).join(';'))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    };
+
+    // =========================================================================
+    // ORTAK BİLEŞENLER (MOBİL KAMERA, TARİH, FİLTRE VE GRAFİKLER)
+    // =========================================================================
+    function PhotoUploader({ photo, caption, onPhotoChange, onCaptionChange, label = 'Galeri / Dosya' }) {
+      const [busy, setBusy] = useState(false);
+      const handleFile = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        setBusy(true);
+        try {
+          const dataUrl = await compressImageFile(f);
+          onPhotoChange(dataUrl);
+        } catch (err) {
+          console.error(err);
+        } finally {
+          setBusy(false);
+          e.target.value = '';
+        }
+      };
+
+      return (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer shadow-sm">
+              <span>📷 {busy ? 'İşleniyor...' : 'Kamerayla Çek'}</span>
+              <input type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
+            </label>
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-extrabold cursor-pointer shadow-sm">
+              <span>🖼️ {photo ? 'Değiştir' : label}</span>
+              <input type="file" accept="image/*" onChange={handleFile} className="hidden" />
+            </label>
+            {photo && (
+              <button type="button" onClick={() => { onPhotoChange(''); if (onCaptionChange) onCaptionChange(''); }} className="px-2.5 py-2 min-h-[40px] rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">
+                Kaldır
+              </button>
+            )}
+          </div>
+          {photo && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200">
+              <img src={photo} alt="Önizleme" className="w-20 h-20 sm:w-14 sm:h-14 object-cover rounded-lg border border-slate-200 shrink-0" />
+              {onCaptionChange && (
+                <input type="text" placeholder="Fotoğraf açıklaması yazınız..." value={caption || ''} onChange={(e) => onCaptionChange(e.target.value)} className="w-full px-3 py-2 min-h-[42px] rounded-xl border border-slate-300 text-xs" />
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function DualDateFields({ isoDate, onChangeISO }) {
+      const [trText, setTrText] = useState(() => isoToTR(isoDate));
+      useEffect(() => { setTrText(isoToTR(isoDate)); }, [isoDate]);
+      return (
+        <>
+          <div>
+            <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1.5">TARİH YAZ (GG.AA.YYYY)</label>
+            <input
+              type="text" inputMode="numeric" placeholder="27.12.2026" value={trText}
+              onChange={(e) => { setTrText(e.target.value); const p = trToISO(e.target.value); if (p) onChangeISO(p); }}
+              onBlur={() => setTrText(isoToTR(isoDate))}
+              className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1.5">TAKVİMDEN SEÇ</label>
+            <input type="date" value={isoDate} onChange={(e) => e.target.value && onChangeISO(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" />
+          </div>
+        </>
+      );
+    }
+
+    function DateRangeFilterBar({ startDate, endDate, setStartDate, setEndDate, extraRight }) {
+      const [preset, setPreset] = useState('7D');
+      const applyPreset = (code) => {
+        setPreset(code);
+        const t = todayISO();
+        if (code === 'TODAY') { setStartDate(t); setEndDate(t); }
+        else if (code === 'YEST') { const y = addDaysISO(-1); setStartDate(y); setEndDate(y); }
+        else if (code === '7D') { setStartDate(addDaysISO(-6)); setEndDate(t); }
+        else if (code === '30D') { setStartDate(addDaysISO(-29)); setEndDate(t); }
+        else if (code === 'MONTH') { setStartDate(monthStartISO()); setEndDate(t); }
+        else if (code === 'ALL') { setStartDate('2020-01-01'); setEndDate('2099-12-31'); }
+      };
+      return (
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base sm:text-lg font-black text-slate-900">📊 Şef Canlı Data & Analiz Paneli</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'TODAY', label: 'Bugün' }, { id: 'YEST', label: 'Dün' }, { id: '7D', label: 'Son 7 Gün' },
+                { id: '30D', label: 'Son 30 Gün' }, { id: 'MONTH', label: 'Bu Ay' }, { id: 'ALL', label: 'Tümü' }
+              ].map(b => (
+                <button key={b.id} type="button" onClick={() => applyPreset(b.id)} className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border ${preset === b.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-200'}`}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">BAŞLANGIÇ</label>
+              <input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPreset('CUSTOM'); }} className="w-full px-3.5 py-2.5 min-h-[42px] rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>
+              <label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">BİTİŞ</label>
+              <input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPreset('CUSTOM'); }} className="w-full px-3.5 py-2.5 min-h-[42px] rounded-xl border border-slate-300 text-sm font-semibold" />
+            </div>
+            <div>{extraRight}</div>
+          </div>
+        </div>
+      );
+    }
+
+    function SimpleBarChartCard({ title, unit, colorClass = 'bg-blue-600', data }) {
+      const maxVal = Math.max(...data.map(d => Number(d.value) || 0), 1);
+      return (
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
+            <span className="text-[11px] font-bold text-slate-500">{unit}</span>
+          </div>
+          {data.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-xs text-slate-400">Seçili aralıkta veri yok.</div>
+          ) : (
+            <div className="h-52 flex items-end gap-2 pt-6 pb-2 overflow-x-auto">
+              {data.map((d, i) => {
+                const pct = Math.max(4, Math.round(((Number(d.value) || 0) / maxVal) * 100));
+                return (
+                  <div key={i} className="flex-1 min-w-[44px] h-full flex flex-col justify-end items-center">
+                    <span className="text-[10px] font-extrabold text-slate-700 mb-1 whitespace-nowrap">{formatNum(d.value, 0)}</span>
+                    <div className="w-full bg-slate-100 rounded-t-xl flex items-end justify-center h-[135px] overflow-hidden px-1">
+                      <div style={{ height: `${pct}%` }} className={`w-full max-w-[38px] ${colorClass} rounded-t-lg`} />
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500 mt-1.5 truncate max-w-[64px]">{d.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function StackedDowntimeChartCard({ title, seriesMeta, data }) {
+      const maxTotal = Math.max(...data.map(d => seriesMeta.reduce((acc, s) => acc + (Number(d[s.key]) || 0), 0)), 1);
+      return (
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
+            <div className="flex flex-wrap gap-2">
+              {seriesMeta.map(s => (
+                <span key={s.key} className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600">
+                  <span className={`w-2.5 h-2.5 rounded-sm ${s.colorClass}`} />{s.label}
+                </span>
+              ))}
+            </div>
+          </div>
+          {data.length === 0 ? (
+            <div className="h-48 flex items-center justify-center text-xs text-slate-400">Seçili aralıkta duruş yok.</div>
+          ) : (
+            <div className="h-52 flex items-end gap-2 pt-6 pb-2 overflow-x-auto">
+              {data.map((d, i) => {
+                const total = seriesMeta.reduce((acc, s) => acc + (Number(d[s.key]) || 0), 0);
+                return (
+                  <div key={i} className="flex-1 min-w-[44px] h-full flex flex-col justify-end items-center">
+                    <span className="text-[10px] font-extrabold text-slate-700 mb-1">{total}dk</span>
+                    <div className="w-full bg-slate-100 rounded-t-xl flex flex-col justify-end items-center h-[135px] overflow-hidden px-1">
+                      <div style={{ height: `${Math.max(total > 0 ? 5 : 0, Math.round((total / maxTotal) * 100))}%` }} className="w-full max-w-[38px] flex flex-col justify-end rounded-t-lg overflow-hidden">
+                        {seriesMeta.map(s => {
+                          const val = Number(d[s.key]) || 0;
+                          if (val <= 0 || total <= 0) return null;
+                          return <div key={s.key} style={{ height: `${(val / total) * 100}%` }} className={`w-full ${s.colorClass}`} />;
+                        })}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500 mt-1.5 truncate max-w-[64px]">{d.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function ParetoCard({ title, titleColor = 'text-blue-700', barColor = 'bg-blue-600', items }) {
+      return (
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm">
+          <h3 className={`text-xs sm:text-sm font-extrabold mb-3 ${titleColor}`}>{title}</h3>
+          {items.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4">Duruş kaydı bulunmuyor.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {items.slice(0, 8).map((it, idx) => (
+                <div key={idx} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="font-semibold text-slate-700 truncate">{it.reason}</span>
+                    <span className="font-black text-slate-900 shrink-0">{it.minutes} dk (%{it.pct})</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div style={{ width: `${Math.max(4, it.pct)}%` }} className={`h-full ${barColor} rounded-full`} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // GİRİŞ, YENİ HESAP, BENİ HATIRLA & TELEFONLA ŞİFRE SIFIRLAMA EKRANI
+    // =========================================================================
+    function AuthScreen({ users, onSaveUser, onLoginSuccess, notify, cloudConnected }) {
+      const [mode, setMode] = useState('LOGIN');
+      const [username, setUsername] = useState('');
+      const [password, setPassword] = useState('');
+      const [fullName, setFullName] = useState('');
+      const [phone, setPhone] = useState('');
+      const [newPassword, setNewPassword] = useState('');
+      const [rememberMe, setRememberMe] = useState(true);
+      const [singleFChoice, setSingleFChoice] = useState('F');
+      const [errorMsg, setErrorMsg] = useState('');
+
+      const trimmedLower = username.trim().toLowerCase();
+      const isAmbiguousF = trimmedLower.startsWith('f') && !trimmedLower.startsWith('fo');
+      const detectedRole = detectRoleFromUsername(username, singleFChoice);
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const u = username.trim().toLowerCase();
+        const found = users.find(x => x.username.toLowerCase() === u && x.password === password);
+        if (!found) return setErrorMsg('Kullanıcı adı veya şifre hatalı!');
+        onLoginSuccess(found, rememberMe);
+      };
+
+      const handleRegister = async (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const u = username.trim().toLowerCase();
+        if (u.length < 2) return setErrorMsg('Kullanıcı adı en az 2 karakter olmalıdır.');
+        if (!detectedRole) return setErrorMsg('Kullanıcı adı H, Pr, S, F, Pa, Fo veya Y ile başlamalıdır!');
+        if (users.some(x => x.username.toLowerCase() === u)) return setErrorMsg('Bu kullanıcı adı zaten kayıtlı.');
+        if (!phone.trim() || phone.replace(/\D/g, '').length < 7) return setErrorMsg('Şifre sıfırlama için geçerli bir telefon numarası giriniz.');
+        if (password.length < 4) return setErrorMsg('Şifre en az 4 karakter olmalıdır.');
+
+        const newUser = { id: u, username: u, fullName: fullName.trim() || u, phone: phone.trim(), password, role: detectedRole, updatedAt: Date.now() };
+        await onSaveUser(newUser);
+        notify(`Hesap açıldı! (${ROLE_META[detectedRole].label})`);
+        onLoginSuccess(newUser, rememberMe);
+      };
+
+      const handleForgot = async (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const u = username.trim().toLowerCase();
+        const cleanPhone = phone.replace(/\D/g, '');
+        const found = users.find(x => x.username.toLowerCase() === u && (x.phone || '').replace(/\D/g, '') === cleanPhone);
+        if (!found) return setErrorMsg('Kullanıcı adı ve kayıtlı telefon numarası eşleşmedi!');
+        if (newPassword.length < 4) return setErrorMsg('Yeni şifre en az 4 karakter olmalıdır.');
+        await onSaveUser({ ...found, id: found.username.toLowerCase(), password: newPassword, updatedAt: Date.now() });
+        notify('Şifreniz güncellendi! Yeni şifrenizle giriş yapabilirsiniz.');
+        setPassword(newPassword);
+        setMode('LOGIN');
+      };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 flex flex-col justify-between p-3 sm:p-4">
+          <div className="flex-1 flex items-center justify-center py-4">
+            <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="bg-slate-900 px-5 py-5 text-white">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-blue-600 flex items-center justify-center text-xl shadow-lg">🏭</div>
+                    <div>
+                      <h1 className="text-base sm:text-xl font-black tracking-tight">Fabrika Üretim & MES</h1>
+                      <p className="text-[11px] text-slate-400">7 Birimli Canlı Bulut Kontrol Sistemi</p>
+                    </div>
+                  </div>
+                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${cloudConnected ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40'}`}>
+                    ☁️ {cloudConnected ? 'Bulut Aktif' : 'Bağlanıyor'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-800 p-1 rounded-2xl mt-5">
+                  {[{ id: 'LOGIN', label: 'Giriş Yap' }, { id: 'REGISTER', label: 'Yeni Hesap Aç' }, { id: 'FORGOT', label: 'Şifremi Unuttum' }].map(t => (
+                    <button key={t.id} type="button" onClick={() => { setMode(t.id); setErrorMsg(''); }} className={`py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition ${mode === t.id ? 'bg-blue-600 text-white shadow' : 'text-slate-300 hover:text-white'}`}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-5 sm:p-6 space-y-4">
+                {errorMsg && <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">⚠️ {errorMsg}</div>}
+
+                {mode === 'LOGIN' && (
+                  <form onSubmit={handleLogin} className="space-y-4">
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI</label>
+                      <input type="text" autoCapitalize="none" autoCorrect="off" placeholder="Örn: hmehmet, prali, fofatih, yeren" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-3 min-h-[46px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">ŞİFRE</label>
+                      <input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-3 min-h-[46px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="w-4 h-4 rounded text-blue-600" />
+                        <span className="text-xs font-bold text-slate-700">Beni Hatırla</span>
+                      </label>
+                      <button type="button" onClick={() => { setMode('FORGOT'); setErrorMsg(''); }} className="text-xs font-bold text-blue-600 hover:underline">Şifremi Unuttum?</button>
+                    </div>
+                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg">Sisteme Giriş Yap</button>
+                  </form>
+                )}
+
+                {mode === 'REGISTER' && (
+                  <form onSubmit={handleRegister} className="space-y-3.5">
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI (BÖLÜM HARFİ İLE BAŞLAYAN)</label>
+                      <input type="text" autoCapitalize="none" autoCorrect="off" placeholder="Örn: hkemal, prahmet, sveli, fcan, padem" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                      {detectedRole && (
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <span className="text-[11px] text-slate-500 font-semibold">Açılacak Ekran:</span>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${ROLE_META[detectedRole].color}`}>{ROLE_META[detectedRole].label}</span>
+                        </div>
+                      )}
+                    </div>
+                    {isAmbiguousF && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                        <span className="block text-[11px] font-extrabold text-amber-900">"F" Harfi İçin Görev Seçiniz:</span>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button type="button" onClick={() => setSingleFChoice('F')} className={`py-2 rounded-lg text-xs font-extrabold border ${singleFChoice === 'F' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-700 border-slate-300'}`}>Fırın Operatörü</button>
+                          <button type="button" onClick={() => setSingleFChoice('FO')} className={`py-2 rounded-lg text-xs font-extrabold border ${singleFChoice === 'FO' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>Formen / Şef</button>
+                        </div>
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">İSİM SOYİSİM</label>
+                      <input type="text" placeholder="Örn: Ahmet Yılmaz" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">TELEFON NUMARASI (ŞİFRE SIFIRLAMA İÇİN)</label>
+                      <input type="tel" inputMode="tel" placeholder="Örn: 05321234567" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">ŞİFRE BELİRLE</label>
+                      <input type="password" placeholder="En az 4 karakter" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow">Hesabı Oluştur ve Başla</button>
+                  </form>
+                )}
+
+                {mode === 'FORGOT' && (
+                  <form onSubmit={handleForgot} className="space-y-3.5">
+                    <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 font-medium">Kayıtlı <strong>Kullanıcı Adı</strong> ve <strong>Telefon Numaranız</strong> ile yeni şifre belirleyebilirsiniz.</div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI</label>
+                      <input type="text" autoCapitalize="none" placeholder="Kullanıcı adınız" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">TELEFON NUMARASI</label>
+                      <input type="tel" inputMode="tel" placeholder="Örn: 05321234567" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">YENİ ŞİFRE</label>
+                      <input type="password" placeholder="Yeni şifreniz" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
+                    </div>
+                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">Şifremi Sıfırla</button>
