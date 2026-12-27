@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#020617" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Fabrika MES" />
-  <title>Seramik Fabrika Üretim & Kontrol Sistemi (MES)</title>
+  <meta name="apple-mobile-web-app-title" content="30 Ağustos Üretim" />
+  <title>30 AĞUSTOS ÜRETİM TAKİP — Fabrika Kontrol Sistemi</title>
 
   <!-- Tailwind CSS & React 18 CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -187,6 +187,57 @@
       const total = arr.reduce((acc, x) => acc + x.minutes, 0);
       return arr.map(x => ({ ...x, pct: total > 0 ? Math.round((x.minutes / total) * 100) : 0 }));
     };
+
+    // =========================================================================
+    // NG KÜTAHYA SERAMİK KURUMSAL LOGO BİLEŞENİ (SVG)
+    // =========================================================================
+    function NGLogoBadge({ compact = false, onLight = false }) {
+      return (
+        <div
+          className={`inline-flex items-center gap-2.5 select-none ${
+            compact ? 'px-2.5 py-1 rounded-xl bg-white/95 border border-slate-200 shadow-sm' : 'px-3.5 py-2 rounded-2xl bg-white/95 border border-white/80 shadow-md'
+          }`}
+          aria-label="NG Kütahya Seramik"
+        >
+          <svg
+            viewBox="0 0 64 40"
+            className={compact ? 'h-6 w-auto shrink-0' : 'h-8 w-auto shrink-0'}
+            role="img"
+            aria-label="NG Logo"
+          >
+            <defs>
+              <linearGradient id="ngGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#d97706" />
+                <stop offset="100%" stopColor="#92400e" />
+              </linearGradient>
+            </defs>
+            <rect x="1" y="2" width="62" height="36" rx="8" fill="#0f172a" stroke="url(#ngGoldGrad)" strokeWidth="2" />
+            <text
+              x="32"
+              y="27"
+              textAnchor="middle"
+              fill="#fbbf24"
+              fontFamily="Inter, Arial, sans-serif"
+              fontSize="20"
+              fontWeight="900"
+              letterSpacing="2"
+            >
+              NG
+            </text>
+          </svg>
+          <div className="leading-tight text-left">
+            <div className={`${compact ? 'text-[11px]' : 'text-xs sm:text-sm'} font-black tracking-tight ${onLight ? 'text-slate-900' : 'text-slate-900'}`}>
+              NG KÜTAHYA SERAMİK
+            </div>
+            {!compact && (
+              <div className="text-[9px] font-extrabold uppercase tracking-widest text-amber-700">
+                30 Ağustos Tesisleri
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
 
     // =========================================================================
     // İNTERAKTİF NOKTASAL ÇİZGİ GRAFİK KARTI (İYİLEŞME / KÖTÜLEŞME TRENDLİ)
@@ -530,70 +581,236 @@
       };
 
       return (
-        <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 flex flex-col justify-between p-3 sm:p-4">
-          <div className="flex-1 flex items-center justify-center py-4">
-            <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-              <div className="bg-slate-900 px-5 py-5 text-white">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-blue-600 flex items-center justify-center text-xl shadow-lg">🏭</div>
-                    <div><h1 className="text-base sm:text-xl font-black">Fabrika Üretim & MES</h1><p className="text-[11px] text-slate-400">7 Birimli Canlı Bulut Kontrol Sistemi</p></div>
+        <div className="min-h-screen relative overflow-hidden bg-[#060b18] text-slate-900 flex flex-col justify-between p-3 sm:p-6">
+          {/* Premium Arka Plan Işık & Izgara Katmanları */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute -top-32 -left-24 w-[28rem] h-[28rem] rounded-full bg-blue-600/20 blur-3xl" />
+            <div className="absolute top-1/3 -right-24 w-[30rem] h-[30rem] rounded-full bg-amber-500/15 blur-3xl" />
+            <div className="absolute -bottom-32 left-1/3 w-[26rem] h-[26rem] rounded-full bg-indigo-500/20 blur-3xl" />
+            <div
+              className="absolute inset-0 opacity-[0.06]"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, #94a3b8 1px, transparent 1px), linear-gradient(to bottom, #94a3b8 1px, transparent 1px)',
+                backgroundSize: '44px 44px'
+              }}
+            />
+          </div>
+
+          <div className="relative z-10 flex-1 flex items-center justify-center py-4 sm:py-8">
+            <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+              {/* Sol Vitrin Paneli (Masaüstünde Premium Marka & 7 Birim Özeti) */}
+              <div className="hidden lg:flex lg:col-span-6 flex-col justify-between rounded-[2rem] bg-white/[0.04] backdrop-blur-xl border border-white/10 p-8 text-white shadow-2xl">
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <NGLogoBadge />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-[11px] font-extrabold tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span>CANLI TELEMETRİ</span>
+                    </div>
                   </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${cloudConnected ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40'}`}>☁️ {cloudConnected ? 'Bulut Aktif' : 'Bağlanıyor'}</span>
+
+                  <div className="space-y-2.5">
+                    <h1 className="text-4xl font-black tracking-tight leading-tight bg-gradient-to-r from-white via-slate-100 to-blue-200 bg-clip-text text-transparent">
+                      30 AĞUSTOS
+                      <span className="block text-amber-400">ÜRETİM TAKİP</span>
+                    </h1>
+                    <p className="text-sm text-slate-300/90 leading-relaxed">
+                      Hammadde, Pres, Sırlama, Fırın, Paketleme, Formen ve Yönetim katmanlarını tek bulutta birleştiren kurumsal saha kontrol platformu.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    {[
+                      { code: 'H', title: 'Hammadde', desc: 'Masse stok & silo' },
+                      { code: 'Pr', title: 'Pres Hattı', desc: 'Karo, disk & bakım' },
+                      { code: 'S', title: 'Sırlama', desc: '4 hat & pareto' },
+                      { code: 'F / Pa', title: 'Fırın & Paket', desc: 'Kalite & duruş' }
+                    ].map((item) => (
+                      <div key={item.code} className="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5">
+                        <div className="text-[11px] font-black text-amber-300">{item.code}</div>
+                        <div className="text-sm font-extrabold text-white mt-0.5">{item.title}</div>
+                        <div className="text-[11px] text-slate-400">{item.desc}</div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 bg-slate-800 p-1 rounded-2xl mt-5">
-                  {[{ id: 'LOGIN', label: 'Giriş Yap' }, { id: 'REGISTER', label: 'Yeni Hesap Aç' }, { id: 'FORGOT', label: 'Şifremi Unuttum' }].map(t => (
-                    <button key={t.id} type="button" onClick={() => { setMode(t.id); setErrorMsg(''); }} className={`py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold ${mode === t.id ? 'bg-blue-600 text-white shadow' : 'text-slate-300 hover:text-white'}`}>{t.label}</button>
-                  ))}
+
+                <div className="pt-6 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
+                  <span>Ortak Bulut Senkronizasyonu</span>
+                  <span className="text-emerald-300 font-extrabold">7/24 Aktif • Mobil Uyumlu</span>
                 </div>
               </div>
-              <div className="p-5 sm:p-6 space-y-4">
-                {errorMsg && <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">⚠️ {errorMsg}</div>}
-                {mode === 'LOGIN' && (
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI</label><input type="text" autoCapitalize="none" placeholder="Örn: fofatih, yeren" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-3 min-h-[46px] rounded-xl border border-slate-300 text-sm font-semibold" required /></div>
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">ŞİFRE</label><input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-3 min-h-[46px] rounded-xl border border-slate-300 text-sm font-semibold" required /></div>
-                    <div className="flex items-center justify-between">
-                      <label className="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="w-4 h-4 rounded text-blue-600" /><span className="text-xs font-bold text-slate-700">Beni Hatırla</span></label>
-                      <button type="button" onClick={() => { setMode('FORGOT'); setErrorMsg(''); }} className="text-xs font-bold text-blue-600 hover:underline">Şifremi Unuttum?</button>
-                    </div>
-                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow-lg">Sisteme Giriş Yap</button>
-                  </form>
-                )}
-                {mode === 'REGISTER' && (
-                  <form onSubmit={handleRegister} className="space-y-3.5">
-                    <div>
-                      <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI</label>
-                      <input type="text" autoCapitalize="none" placeholder="Örn: hkemal, prahmet, sveli, fcan, padem" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
-                      {detectedRole && <div className="mt-1.5 flex items-center gap-2"><span className="text-[11px] text-slate-500">Ekran:</span><span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${ROLE_META[detectedRole].color}`}>{ROLE_META[detectedRole].label}</span></div>}
-                    </div>
-                    {isAmbiguousF && (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
-                        <span className="block text-[11px] font-extrabold text-amber-900">"F" Harfi İçin Görev Seçiniz:</span>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button type="button" onClick={() => setSingleFChoice('F')} className={`py-2 rounded-lg text-xs font-extrabold border ${singleFChoice === 'F' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-700 border-slate-300'}`}>Fırın Operatörü</button>
-                          <button type="button" onClick={() => setSingleFChoice('FO')} className={`py-2 rounded-lg text-xs font-extrabold border ${singleFChoice === 'FO' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>Formen / Şef</button>
-                        </div>
+
+              {/* Sağ Giriş / Kayıt / Şifre Sıfırlama Kartı */}
+              <div className="lg:col-span-6 w-full max-w-md lg:max-w-none mx-auto bg-white/95 backdrop-blur-xl rounded-[2rem] shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] border border-white/70 overflow-hidden">
+                <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-5 sm:px-7 py-6 text-white relative">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="lg:hidden shrink-0">
+                        <NGLogoBadge compact />
                       </div>
-                    )}
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">İSİM SOYİSİM</label><input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">ŞİFRE BELİRLE</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-emerald-600 text-white font-extrabold text-sm shadow">Hesabı Oluştur ve Başla</button>
-                  </form>
-                )}
-                {mode === 'FORGOT' && (
-                  <form onSubmit={handleForgot} className="space-y-3.5">
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">KULLANICI ADI</label><input type="text" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <div><label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">YENİ ŞİFRE</label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required /></div>
-                    <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-amber-600 text-white font-extrabold text-sm shadow">Şifremi Sıfırla</button>
-                  </form>
-                )}
+                      <div className="hidden lg:flex w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 items-center justify-center text-2xl shadow-lg shadow-blue-600/30 ring-1 ring-white/20 shrink-0">
+                        🏭
+                      </div>
+                      <div className="min-w-0">
+                        <h1 className="text-base sm:text-xl font-black tracking-tight truncate">
+                          30 AĞUSTOS ÜRETİM TAKİP
+                        </h1>
+                        <p className="text-[11px] text-slate-300/80">
+                          7 Birimli Canlı Bulut Kontrol Sistemi
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border shrink-0 ${
+                        cloudConnected
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-400/40'
+                      }`}
+                    >
+                      ☁️ {cloudConnected ? 'Bulut Aktif' : 'Bağlanıyor'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1.5 rounded-2xl mt-5 border border-white/10">
+                    {[
+                      { id: 'LOGIN', label: 'Giriş Yap' },
+                      { id: 'REGISTER', label: 'Yeni Hesap Aç' },
+                      { id: 'FORGOT', label: 'Şifremi Unuttum' }
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => { setMode(t.id); setErrorMsg(''); }}
+                        className={`py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all ${
+                          mode === t.id
+                            ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/30'
+                            : 'text-slate-300 hover:text-white hover:bg-white/5'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-5 sm:p-7 space-y-4">
+                  {errorMsg && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                      ⚠️ {errorMsg}
+                    </div>
+                  )}
+
+                  {mode === 'LOGIN' && (
+                    <form onSubmit={handleLogin} className="space-y-4">
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                          KULLANICI ADI
+                        </label>
+                        <input
+                          type="text"
+                          autoCapitalize="none"
+                          placeholder="Örn: fofatih, yeren"
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          className="w-full px-4 py-3 min-h-[48px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">
+                          ŞİFRE
+                        </label>
+                        <input
+                          type="password"
+                          placeholder="••••••••"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className="w-full px-4 py-3 min-h-[48px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition"
+                          required
+                        />
+                      </div>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={rememberMe}
+                            onChange={(e) => setRememberMe(e.target.checked)}
+                            className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                          />
+                          <span className="text-xs font-bold text-slate-700">Beni Hatırla</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => { setMode('FORGOT'); setErrorMsg(''); }}
+                          className="text-xs font-extrabold text-blue-600 hover:text-blue-700 hover:underline"
+                        >
+                          Şifremi Unuttum?
+                        </button>
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-3.5 min-h-[50px] rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-[0.99] text-white font-black text-sm shadow-lg shadow-blue-600/30 transition"
+                      >
+                        Sisteme Giriş Yap →
+                      </button>
+                    </form>
+                  )}
+
+                  {mode === 'REGISTER' && (
+                    <form onSubmit={handleRegister} className="space-y-3.5">
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
+                          KULLANICI ADI
+                        </label>
+                        <input
+                          type="text"
+                          autoCapitalize="none"
+                          placeholder="Örn: hkemal, prahmet, sveli, fcan, padem"
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                          required
+                        />
+                        {detectedRole && (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <span className="text-[11px] text-slate-500">Ekran:</span>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${ROLE_META[detectedRole].color}`}>
+                              {ROLE_META[detectedRole].label}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      {isAmbiguousF && (
+                        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                          <span className="block text-[11px] font-extrabold text-amber-900">"F" Harfi İçin Görev Seçiniz:</span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button type="button" onClick={() => setSingleFChoice('F')} className={`py-2 rounded-xl text-xs font-extrabold border ${singleFChoice === 'F' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-700 border-slate-300'}`}>Fırın Operatörü</button>
+                            <button type="button" onClick={() => setSingleFChoice('FO')} className={`py-2 rounded-xl text-xs font-extrabold border ${singleFChoice === 'FO' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>Formen / Şef</button>
+                          </div>
+                        </div>
+                      )}
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">İSİM SOYİSİM</label><input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">ŞİFRE BELİRLE</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" required /></div>
+                      <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm shadow-lg shadow-emerald-600/25 transition">Hesabı Oluştur ve Başla</button>
+                    </form>
+                  )}
+
+                  {mode === 'FORGOT' && (
+                    <form onSubmit={handleForgot} className="space-y-3.5">
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">KULLANICI ADI</label><input type="text" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/40" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/40" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">YENİ ŞİFRE</label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/40" required /></div>
+                      <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-black text-sm shadow-lg shadow-amber-600/25 transition">Şifremi Sıfırla</button>
+                    </form>
+                  )}
+                </div>
               </div>
             </div>
           </div>
-          <footer className="text-center py-3 text-xs text-slate-400/50 select-none">Copyright © 2026 Eren Apaydın. All rights reserved.</footer>
+          <footer className="relative z-10 text-center py-3 text-xs text-slate-400/60 select-none">Copyright © 2026 Eren Apaydın. All rights reserved.</footer>
         </div>
       );
     }
@@ -1350,36 +1567,36 @@ function SirlamaSection({ currentUser, logs, setLogs, openLightbox, askDelete, n
         }
         return () => unsubs.forEach(fn => fn());
       }, [fb, fbUser]);
-
-      const makeListSetter = (colName, currentList, localSetter) => (updater) => {
-        const nextList = typeof updater === 'function' ? updater(currentList) : updater;
-        localSetter(nextList);
-        if (!fb || !fbUser) return;
-        const pub = fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', colName);
-        const nextIds = new Set(nextList.map(x => x.id));
-        currentList.forEach(oldItem => { if (!nextIds.has(oldItem.id)) fb.deleteDoc(fb.doc(pub, oldItem.id)).catch(() => {}); });
-        nextList.forEach(item => { if (item.id) fb.setDoc(fb.doc(pub, item.id), item, { merge: true }).catch(() => {}); });
-      };
-      const saveUserToCloud = async (userObj) => { const id = userObj.username.toLowerCase(); const rec = { ...userObj, id, username: id }; setUsers(prev => [...prev.filter(x => x.username.toLowerCase() !== id), rec]); if (fb && fbUser) await fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'users'), id), rec, { merge: true }); };
-      const saveMasseStock = (val) => { const next = typeof val === 'function' ? val(masseStock) : val; setMasseStock(next); if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'masse'), next, { merge: true }).catch(() => {}); };
-      const saveDiskStock = (val) => { const next = typeof val === 'function' ? val(diskStock) : val; setDiskStock(next); if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'disks'), next, { merge: true }).catch(() => {}); };
-      const handleLoginSuccess = (user, rememberMe) => { setCurrentUser(user); setActiveDept(defaultDeptForRole(user.role)); if (fb && fbUser) fb.setDoc(fb.doc(fb.db, 'artifacts', fb.appId, 'users', fbUser.uid, 'session', 'remember'), { rememberMe: Boolean(rememberMe), user: rememberMe ? user : null, updatedAt: Date.now() }).catch(() => {}); notify(`Hoş geldiniz, ${user.fullName}!`); };
-      const handleLogout = () => { if (fb && fbUser) fb.setDoc(fb.doc(fb.db, 'artifacts', fb.appId, 'users', fbUser.uid, 'session', 'remember'), { rememberMe: false, user: null, updatedAt: Date.now() }).catch(() => {}); setCurrentUser(null); };
-
-      if (!sessionChecked) return <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm font-extrabold">☁️ Ortak Bulut Bağlantısı Kuruluyor...</div>;
-      if (!currentUser) return <><AuthScreen users={users} onSaveUser={saveUserToCloud} onLoginSuccess={handleLoginSuccess} notify={notify} cloudConnected={cloudConnected} />{toast && <div className="fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-xl">✓ {toast}</div>}</>;
-
-      const role = currentUser.role, isFormen = role === 'FO', effectiveDept = role === 'Y' ? 'YONETIM' : isFormen ? activeDept : defaultDeptForRole(role);
-      const formenTabs = [{ id: 'HAMMADDE', label: '1. Hammadde (H)', short: 'Hammadde' }, { id: 'PRES', label: '2. Pres (Pr)', short: 'Pres' }, { id: 'SIRLAMA', label: '3. Sırlama (S)', short: 'Sırlama' }, { id: 'FIRIN', label: '4. Fırın (F)', short: 'Fırın' }, { id: 'PAKETLEME', label: '5. Paketleme (Pa)', short: 'Paketleme' }];
-
-      return (
-        <div className={`min-h-screen bg-slate-100 flex flex-col justify-between ${isFormen ? 'pb-20 md:pb-0' : ''}`}>
-          <div>
-            <header className="bg-slate-950 text-white px-3 sm:px-6 py-3 border-b border-slate-800">
+            <header className="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white px-3 sm:px-6 py-3.5 border-b border-white/10 shadow-lg sticky top-0 z-30 backdrop-blur-xl">
               <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5"><div className="w-9 h-9 rounded-2xl bg-blue-600 flex items-center justify-center text-lg">🏭</div><div><div className="flex flex-wrap items-center gap-1.5"><span className="font-black text-sm sm:text-base">Seramik MES</span><span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${ROLE_META[role]?.color}`}>{ROLE_META[role]?.label}</span><span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">☁️ Bulut</span></div><p className="text-[11px] text-slate-400">{currentUser.fullName} (@{currentUser.username})</p></div></div>
-                {isFormen && <div className="hidden md:flex items-center gap-1.5">{formenTabs.map(t => (<button key={t.id} type="button" onClick={() => setActiveDept(t.id)} className={`px-3 py-1.5 rounded-xl text-xs font-extrabold ${effectiveDept === t.id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>{t.label}</button>))}</div>}
-                <button type="button" onClick={handleLogout} className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold">Çıkış Yap</button>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <NGLogoBadge compact />
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-black text-sm sm:text-base tracking-tight truncate">30 AĞUSTOS ÜRETİM TAKİP</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${ROLE_META[role]?.color}`}>{ROLE_META[role]?.label}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">☁️ Bulut</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">{currentUser.fullName} (@{currentUser.username})</p>
+                  </div>
+                </div>
+                {isFormen && (
+                  <div className="hidden md:flex items-center gap-1.5 bg-slate-950/60 p-1 rounded-2xl border border-white/10">
+                    {formenTabs.map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setActiveDept(t.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                          effectiveDept === t.id ? 'bg-amber-400 text-slate-950 shadow' : 'text-slate-300 hover:bg-white/5'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button type="button" onClick={handleLogout} className="px-3.5 py-2 rounded-xl bg-rose-600/90 hover:bg-rose-600 text-white text-xs font-extrabold shadow transition">Çıkış Yap</button>
               </div>
             </header>
             {effectiveDept === 'HAMMADDE' && <HammaddeSection currentUser={currentUser} logs={hammaddeLogs} setLogs={makeListSetter('hammaddeLogs', hammaddeLogs, setHammaddeLogs)} masseStock={masseStock} setMasseStock={saveMasseStock} prodLogs={presLogs} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
