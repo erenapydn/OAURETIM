@@ -604,3 +604,1383 @@
                       <input type="password" placeholder="Yeni şifreniz" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm" required />
                     </div>
                     <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow">Şifremi Sıfırla</button>
+                  </form>
+                )}
+              </div>
+            </div>
+          </div>
+          <footer className="text-center py-3 text-xs text-slate-400/50 select-none">Copyright © 2026 Eren Apaydın. All rights reserved.</footer>
+        </div>
+      );
+    }
+    // BÖLÜM 1: HAMMADDE OPERATÖRÜ (H) & FORMEN HAMMADDE ANALİZ
+    // =========================================================================
+    function HammaddeSection({
+      currentUser, logs, setLogs, masseStock, setMasseStock,
+      prodLogs, openLightbox, askDelete, notify
+    }) {
+      const isFormen = currentUser.role === 'FO';
+      const [mode, setMode] = useState('ENTRY');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [unit, setUnit] = useState(HAMMADDE_UNITS[0]);
+      const [slurryTon, setSlurryTon] = useState('');
+      const [silosText, setSilosText] = useState('');
+      const [downtimeMin, setDowntimeMin] = useState('');
+      const [downtimeReason, setDowntimeReason] = useState('');
+      const [photo, setPhoto] = useState('');
+      const [photoCaption, setPhotoCaption] = useState('');
+      const [stockCalibInput, setStockCalibInput] = useState('');
+      const [startDate, setStartDate] = useState(addDaysISO(-6));
+      const [endDate, setEndDate] = useState(todayISO());
+
+      const isMill = unit.startsWith('Değirmen');
+      const parsedSilos = useMemo(() => parseSiloTokens(silosText), [silosText]);
+      const autoMasseTon = isMill ? 0 : parsedSilos.length * 140;
+
+      const stockStats = useMemo(() => {
+        const added = logs.reduce((s, r) => s + (Number(r.masseAddedTon) || 0), 0);
+        const consumed = prodLogs.reduce((s, r) => s + ((Number(r.m2) || 0) * 22) / 1000, 0);
+        const currentStock = (Number(masseStock?.baseTon) || 0) + added - consumed;
+        return { added, consumed, currentStock };
+      }, [logs, prodLogs, masseStock]);
+
+      const resetForm = () => {
+        setEditId(null); setSlurryTon(''); setSilosText('');
+        setDowntimeMin(''); setDowntimeReason(''); setPhoto(''); setPhotoCaption('');
+      };
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        const record = {
+          id: editId || genId(), date, shift, unit,
+          slurryTon: isMill ? (Number(slurryTon) || 0) : 0,
+          silosFilled: isMill ? '' : parsedSilos.join(', '),
+          siloCount: isMill ? 0 : parsedSilos.length,
+          masseAddedTon: autoMasseTon,
+          downtimeMin: Number(downtimeMin) || 0,
+          downtimeReason: downtimeReason.trim(),
+          photo, photoCaption: photoCaption.trim(),
+          operator: currentUser.fullName || currentUser.username,
+          updatedAt: Date.now()
+        };
+        if (editId) {
+          setLogs(prev => prev.map(x => x.id === editId ? record : x));
+          notify('Hammadde kaydı güncellendi.');
+        } else {
+          setLogs(prev => [record, ...prev]);
+          notify(isMill ? 'Değirmen çamur kaydı eklendi.' : `Spray dolumu eklendi (+${autoMasseTon} Ton Masse).`);
+        }
+        resetForm();
+      };
+
+      const handleCalibrate = (e) => {
+        e.preventDefault();
+        const targetTon = Number(stockCalibInput);
+        if (Number.isNaN(targetTon) || targetTon < 0) return;
+        const nextBase = targetTon - stockStats.added + stockStats.consumed;
+        setMasseStock({ baseTon: nextBase, updatedBy: currentUser.username, updatedAt: Date.now() });
+        setStockCalibInput('');
+        notify(`Anlık Masse stoğu ${formatNum(targetTon)} Ton olarak ayarlandı.`);
+      };
+
+      const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate), [logs, startDate, endDate]);
+      const filteredProd = useMemo(() => prodLogs.filter(r => r.date >= startDate && r.date <= endDate), [prodLogs, startDate, endDate]);
+
+      const stats = useMemo(() => {
+        const slurry = filtered.reduce((s, r) => s + (Number(r.slurryTon) || 0), 0);
+        const masseAdded = filtered.reduce((s, r) => s + (Number(r.masseAddedTon) || 0), 0);
+        const masseConsumed = filteredProd.reduce((s, r) => s + ((Number(r.m2) || 0) * 22) / 1000, 0);
+        const downtime = filtered.reduce((s, r) => s + (Number(r.downtimeMin) || 0), 0);
+        const pareto = buildPareto(filtered.map(r => ({ reason: `${r.unit}: ${r.downtimeReason || 'Belirtilmemiş'}`, minutes: r.downtimeMin })));
+        return { slurry, masseAdded, masseConsumed, downtime, pareto };
+      }, [filtered, filteredProd]);
+
+      return (
+        <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+          {/* MASSE STOĞU EN ÜSTTE */}
+          <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 text-white rounded-3xl p-4 sm:p-6 shadow-lg border border-slate-700">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">ANLIK MASSE STOĞU (1 SİLO = 140 TON • PRES = M² × 22 KG)</div>
+                <div className="text-3xl sm:text-4xl font-black mt-1">{formatNum(stockStats.currentStock)} <span className="text-lg font-bold text-amber-300">Ton</span></div>
+                <div className="flex flex-wrap gap-3 mt-2 text-xs text-slate-300">
+                  <span>Silo Dolum: <strong className="text-emerald-300">+{formatNum(stockStats.added)}t</strong></span>
+                  <span>Pres Tüketim: <strong className="text-rose-300">-{formatNum(stockStats.consumed)}t</strong></span>
+                </div>
+              </div>
+              {isFormen && (
+                <form onSubmit={handleCalibrate} className="flex flex-wrap items-center gap-2 bg-slate-900/80 p-3 rounded-2xl border border-slate-700">
+                  <input type="number" inputMode="decimal" step="0.1" placeholder="Stok Ton Gir" value={stockCalibInput} onChange={(e) => setStockCalibInput(e.target.value)} className="w-36 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white" />
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs">Stoğu Güncelle</button>
+                </form>
+              )}
+            </div>
+          </div>
+
+          {isFormen && (
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setMode('ENTRY')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ENTRY' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200'}`}>Veri Girişi</button>
+              <button type="button" onClick={() => setMode('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ANALIZ' ? 'bg-amber-500 text-slate-950' : 'bg-white text-slate-700 border border-slate-200'}`}>📊 Şef Data & Analiz</button>
+            </div>
+          )}
+
+          {mode === 'ENTRY' ? (
+            <>
+              <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900">{editId ? '✏️ Hammadde Kaydını Düzenle' : 'Hammadde Vardiya Veri Girişi'}</h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">GÜN / TARİH</label>
+                    <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">VARDİYA</label>
+                    <select value={shift} onChange={(e) => setShift(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-extrabold uppercase text-slate-600 mb-1">ÜNİTE</label>
+                    <select value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{HAMMADDE_UNITS.map(u => <option key={u}>{u}</option>)}</select>
+                  </div>
+                </div>
+
+                {isMill ? (
+                  <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200">
+                    <label className="block text-xs font-extrabold uppercase text-amber-900 mb-1">{unit} - ALINAN ÇAMUR (TON)</label>
+                    <input type="number" inputMode="decimal" step="0.01" min="0" placeholder="Örn: 180" value={slurryTon} onChange={(e) => setSlurryTon(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white border border-amber-300 text-base font-black" />
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-extrabold uppercase text-emerald-900">{unit} - DOLDURULAN SİLO NUMARALARI</label>
+                      <span className="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold">{parsedSilos.length} Silo × 140t = +{formatNum(autoMasseTon)}t</span>
+                    </div>
+                    <input type="text" placeholder="Örn: 4, 12, 18" value={silosText} onChange={(e) => setSilosText(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white border border-emerald-300 text-sm font-extrabold" />
+                  </div>
+                )}
+
+                <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
+                  <h3 className="text-xs font-extrabold uppercase text-rose-800">{unit} DURUŞ BİLGİSİ</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="number" inputMode="numeric" min="0" placeholder="Duruş (dk)" value={downtimeMin} onChange={(e) => setDowntimeMin(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                    <input type="text" placeholder="Duruş sebebi / açıklama..." value={downtimeReason} onChange={(e) => setDowntimeReason(e.target.value)} className="sm:col-span-2 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-white border border-slate-300 text-sm" />
+                  </div>
+                  <PhotoUploader photo={photo} caption={photoCaption} onPhotoChange={setPhoto} onCaptionChange={setPhotoCaption} />
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="submit" className="w-full sm:w-auto px-6 py-3.5 min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm shadow">💾 {editId ? 'Güncelle' : 'Kaydet'}</button>
+                </div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">Kaydedilen Hammadde Verileri</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt yok.</p> : logs.map(r => (
+                  <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-500 text-white text-xs font-black">{r.unit}</span>
+                        <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                        <span className="text-xs text-slate-500">({r.operator})</span>
+                      </div>
+                      <div className="text-sm font-extrabold text-slate-900">
+                        {r.unit.startsWith('Değirmen') ? `${formatNum(r.slurryTon)} Ton Çamur` : `+${formatNum(r.masseAddedTon)} Ton Masse (${r.silosFilled || r.siloCount + ' Silo'})`}
+                      </div>
+                      {r.downtimeMin > 0 && <div className="text-xs text-rose-700 font-semibold">Duruş: {r.downtimeMin} dk — {r.downtimeReason || 'Açıklama yok'}</div>}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 shrink-0">
+                      {r.photo && <button type="button" onClick={() => openLightbox([{ url: r.photo, title: r.unit, caption: r.photoCaption || r.downtimeReason }])} className="px-3 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto</button>}
+                      <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setUnit(r.unit); setSlurryTon(String(r.slurryTon || '')); setSilosText(r.silosFilled || ''); setDowntimeMin(String(r.downtimeMin || '')); setDowntimeReason(r.downtimeReason || ''); setPhoto(r.photo || ''); setPhotoCaption(r.photoCaption || ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                      <button type="button" onClick={() => askDelete('Hammadde kaydı silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Kayıt silindi.'); })} className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">TOPLAM ÇAMUR</div><div className="text-2xl font-black text-amber-600">{formatNum(stats.slurry)} t</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">MASSE ÜRETİM</div><div className="text-2xl font-black text-emerald-600">{formatNum(stats.masseAdded)} t</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">TOPLAM DURUŞ</div><div className="text-2xl font-black text-rose-600">{stats.downtime} dk</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">ANLIK STOK</div><div className="text-2xl font-black text-blue-700">{formatNum(stockStats.currentStock)} t</div></div>
+              </div>
+              <ParetoCard title="Hammadde Duruş Sebepleri (Pareto)" titleColor="text-rose-700" barColor="bg-rose-600" items={stats.pareto} />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // BÖLÜM 2: PRES OPERATÖRÜ (Pr) + DİSK, BAKIM, SİLO, GAZ, EĞİTİM, ANALİZ
+    // =========================================================================
+    function PresSection({
+      currentUser, prodLogs, setProdLogs, diskLogs, setDiskLogs, diskStock, setDiskStock,
+      maintLogs, setMaintLogs, siloLogs, setSiloLogs, gasLogs, setGasLogs,
+      eduCourses, setEduCourses, openLightbox, askDelete, notify
+    }) {
+      const isFormen = currentUser.role === 'FO';
+      const [tab, setTab] = useState('URETIM');
+      const [prodEditId, setProdEditId] = useState(null);
+      const [pDate, setPDate] = useState(todayISO());
+      const [pShift, setPShift] = useState(SHIFTS[1]);
+      const [pPres, setPPres] = useState(PRES_LIST[0]);
+      const [tileCount, setTileCount] = useState('');
+      const [presMin, setPresMin] = useState(''); const [presDesc, setPresDesc] = useState(''); const [presPhoto, setPresPhoto] = useState(''); const [presCap, setPresCap] = useState('');
+      const [sirMin, setSirMin] = useState('');   const [sirDesc, setSirDesc] = useState('');   const [sirPhoto, setSirPhoto] = useState('');   const [sirCap, setSirCap] = useState('');
+      const [makMin, setMakMin] = useState('');   const [makDesc, setMakDesc] = useState('');   const [makPhoto, setMakPhoto] = useState('');   const [makCap, setMakCap] = useState('');
+
+      // Disk Değişim
+      const [dDate, setDDate] = useState(todayISO()); const [dPres, setDPres] = useState(PRES_LIST[0]);
+      const [dType, setDType] = useState(DISK_TYPES[0]); const [dM2, setDM2] = useState('');
+      const [stockEdit, setStockEdit] = useState({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' });
+
+      // Periyodik Bakım
+      const [mDate, setMDate] = useState(todayISO()); const [mPres, setMPres] = useState(PRES_LIST[0]);
+      const [mChecks, setMChecks] = useState({}); const [mNote, setMNote] = useState('');
+
+      // Çalışan Silolar (8 kutu)
+      const [sDate, setSDate] = useState(todayISO()); const [sShift, setSShift] = useState(SHIFTS[1]);
+      const [sPres, setSPres] = useState(PRES_LIST[0]); const [sBoxes, setSBoxes] = useState(Array(8).fill(''));
+      const [sEditId, setSEditId] = useState(null);
+
+      // Gaz Sayaç
+      const [gDate, setGDate] = useState(todayISO()); const [gPres, setGPres] = useState(PRES_LIST[0]); const [gVal, setGVal] = useState('');
+
+      // Eğitim
+      const [eduCreateOpen, setEduCreateOpen] = useState(false); const [eduTitle, setEduTitle] = useState('');
+      const [eduSteps, setEduSteps] = useState([]); const [eduSearch, setEduSearch] = useState(''); const [selectedCourse, setSelectedCourse] = useState(null);
+
+      // Şef Analiz
+      const [aStart, setAStart] = useState(addDaysISO(-6)); const [aEnd, setAEnd] = useState(todayISO());
+      const [aPresFilter, setAPresFilter] = useState('ALL'); const [aSubTab, setASubTab] = useState('URETIM');
+
+      const calcM2 = (Number(tileCount) || 0) * 0.72;
+      const calcMasse = (calcM2 * 22) / 1000;
+
+      const resetProd = () => {
+        setProdEditId(null); setTileCount('');
+        setPresMin(''); setPresDesc(''); setPresPhoto(''); setPresCap('');
+        setSirMin(''); setSirDesc(''); setSirPhoto(''); setSirCap('');
+        setMakMin(''); setMakDesc(''); setMakPhoto(''); setMakCap('');
+      };
+
+      const saveProd = (e) => {
+        e.preventDefault();
+        const tiles = Number(tileCount) || 0;
+        const m2 = tiles * 0.72;
+        const rec = {
+          id: prodEditId || genId(), date: pDate, shift: pShift, pres: pPres,
+          tileCount: tiles, m2, masseConsumedTon: (m2 * 22) / 1000,
+          presDownMin: Number(presMin) || 0, presDownDesc: presDesc.trim(), presPhoto, presPhotoCap: presCap,
+          sirlamaDownMin: Number(sirMin) || 0, sirlamaDownDesc: sirDesc.trim(), sirlamaPhoto: sirPhoto, sirlamaPhotoCap: sirCap,
+          makinaDownMin: Number(makMin) || 0, makinaDownDesc: makDesc.trim(), makinaPhoto: makPhoto, makinaPhotoCap: makCap,
+          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+        };
+        if (prodEditId) { setProdLogs(prev => prev.map(x => x.id === prodEditId ? rec : x)); notify('Pres kaydı güncellendi.'); }
+        else { setProdLogs(prev => [rec, ...prev]); notify('Pres üretimi kaydedildi, Masse stoğu düşüldü.'); }
+        resetProd();
+      };
+
+      const saveDisk = (e) => {
+        e.preventDefault();
+        const rec = { id: genId(), date: dDate, pres: dPres, diskType: dType, m2AtChange: Number(dM2) || 0, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() };
+        setDiskLogs(prev => [rec, ...prev]);
+        setDiskStock(prev => ({ ...prev, [dType]: Math.max(0, (Number(prev?.[dType]) || 0) - 1) }));
+        setDM2('');
+        notify(`${dType} disk değişimi kaydedildi (-1 stok).`);
+      };
+
+      const deleteDisk = (r) => {
+        askDelete('Disk kaydı silinsin ve stoğa +1 eklensin mi?', () => {
+          setDiskLogs(prev => prev.filter(x => x.id !== r.id));
+          setDiskStock(prev => ({ ...prev, [r.diskType]: (Number(prev?.[r.diskType]) || 0) + 1 }));
+          notify(`${r.diskType} stoğuna +1 eklendi.`);
+        });
+      };
+
+      const saveStockBulk = (e) => {
+        e.preventDefault();
+        setDiskStock(prev => {
+          const next = { ...prev };
+          DISK_TYPES.forEach(t => {
+            if (stockEdit[t] !== '' && stockEdit[t] !== undefined) next[t] = Math.max(0, Number(stockEdit[t]) || 0);
+          });
+          return next;
+        });
+        setStockEdit({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' });
+        notify('Disk stokları güncellendi.');
+      };
+
+      const saveMaint = (e) => {
+        e.preventDefault();
+        const done = MAINT_ITEMS.filter(k => mChecks[k]);
+        setMaintLogs(prev => [{ id: genId(), date: mDate, pres: mPres, items: done, note: mNote.trim(), operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]);
+        setMChecks({}); setMNote('');
+        notify('Periyodik bakım çizelgesi kaydedildi.');
+      };
+
+      const saveSilo = (e) => {
+        e.preventDefault();
+        const cleaned = sBoxes.map(x => x.trim()).filter(Boolean);
+        const rec = { id: sEditId || genId(), date: sDate, shift: sShift, pres: sPres, boxes: sBoxes.map(x => x.trim()), activeBoxes: cleaned, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() };
+        if (sEditId) { setSiloLogs(prev => prev.map(x => x.id === sEditId ? rec : x)); setSEditId(null); notify('Silo kaydı güncellendi.'); }
+        else { setSiloLogs(prev => [rec, ...prev]); notify('Çalışan silolar kaydedildi.'); }
+        setSBoxes(Array(8).fill(''));
+      };
+
+      const saveGas = (e) => {
+        e.preventDefault();
+        setGasLogs(prev => [{ id: genId(), date: gDate, pres: gPres, meterValue: Number(gVal) || 0, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]);
+        setGVal('');
+        notify('Gaz sayaç değeri kaydedildi.');
+      };
+
+      const saveCourse = (e) => {
+        e.preventDefault();
+        if (!eduTitle.trim()) return;
+        setEduCourses(prev => [{ id: genId(), title: eduTitle.trim(), steps: eduSteps, createdBy: currentUser.fullName || currentUser.username, createdAt: Date.now() }, ...prev]);
+        setEduTitle(''); setEduSteps([]); setEduCreateOpen(false);
+        notify('Yeni eğitim dokümanı yayınlandı.');
+      };
+
+      const filteredProd = useMemo(() => prodLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [prodLogs, aStart, aEnd, aPresFilter]);
+      const filteredDisk = useMemo(() => diskLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [diskLogs, aStart, aEnd, aPresFilter]);
+      const filteredMaint = useMemo(() => maintLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [maintLogs, aStart, aEnd, aPresFilter]);
+      const filteredSilo = useMemo(() => siloLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [siloLogs, aStart, aEnd, aPresFilter]);
+      const filteredGas = useMemo(() => gasLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [gasLogs, aStart, aEnd, aPresFilter]);
+
+      const analStats = useMemo(() => {
+        const m2 = filteredProd.reduce((s, r) => s + (Number(r.m2) || 0), 0);
+        const tiles = filteredProd.reduce((s, r) => s + (Number(r.tileCount) || 0), 0);
+        const pMin = filteredProd.reduce((s, r) => s + (Number(r.presDownMin) || 0), 0);
+        const sMin = filteredProd.reduce((s, r) => s + (Number(r.sirlamaDownMin) || 0), 0);
+        const kMin = filteredProd.reduce((s, r) => s + (Number(r.makinaDownMin) || 0), 0);
+        const dayMap = {};
+        filteredProd.forEach(r => {
+          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, label: isoToTR(r.date).slice(0, 5), m2: 0, pres: 0, sirlama: 0, makina: 0 };
+          dayMap[r.date].m2 += Number(r.m2) || 0;
+          dayMap[r.date].pres += Number(r.presDownMin) || 0;
+          dayMap[r.date].sirlama += Number(r.sirlamaDownMin) || 0;
+          dayMap[r.date].makina += Number(r.makinaDownMin) || 0;
+        });
+        const series = Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date));
+        return {
+          m2, tiles, pMin, sMin, kMin, series,
+          pPareto: buildPareto(filteredProd.map(r => ({ reason: r.presDownDesc, minutes: r.presDownMin }))),
+          sPareto: buildPareto(filteredProd.map(r => ({ reason: r.sirlamaDownDesc, minutes: r.sirlamaDownMin }))),
+          kPareto: buildPareto(filteredProd.map(r => ({ reason: r.makinaDownDesc, minutes: r.makinaDownMin })))
+        };
+      }, [filteredProd]);
+
+      const visibleCourses = useMemo(() => eduCourses.filter(c => c.title.toLowerCase().includes(eduSearch.trim().toLowerCase())), [eduCourses, eduSearch]);
+
+      return (
+        <div>
+          <div className="bg-slate-900 px-3 sm:px-6 py-2.5 border-b border-slate-800 sticky top-0 z-20">
+            <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'URETIM', label: 'Üretim & Duruş' }, { id: 'DISK', label: 'Disk Değişim' },
+                { id: 'BAKIM', label: 'Periyodik Bakım' }, { id: 'SILO', label: 'Çalışan Silolar' },
+                { id: 'GAZ', label: 'Gaz Sayaç' }, { id: 'EGITIM', label: '📚 Eğitim' }
+              ].map(t => (
+                <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`px-4 py-2 rounded-full text-xs font-extrabold border whitespace-nowrap ${tab === t.id ? 'bg-blue-600 text-white border-blue-500' : 'bg-slate-800 text-slate-200 border-slate-700'}`}>{t.label}</button>
+              ))}
+              {isFormen && <button type="button" onClick={() => setTab('ANALIZ')} className={`px-4 py-2 rounded-full text-xs font-extrabold border whitespace-nowrap ${tab === 'ANALIZ' ? 'bg-blue-600 text-white border-blue-500' : 'bg-amber-950 text-amber-300 border-amber-600/60'}`}>📊 Şef Data & Analiz</button>}
+            </div>
+          </div>
+
+          <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+            {tab === 'URETIM' && (
+              <>
+                <form onSubmit={saveProd} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h2 className="text-base sm:text-lg font-extrabold">{prodEditId ? '✏️ Pres Kaydını Düzenle' : 'Pres Vardiya Üretim & Duruş Girişi'}</h2>
+                    {prodEditId && <button type="button" onClick={resetProd} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="date" value={pDate} onChange={(e) => setPDate(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                    <select value={pShift} onChange={(e) => setPShift(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                    <select value={pPres} onChange={(e) => setPPres(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+                    <input type="number" inputMode="numeric" min="0" placeholder="Karo Adedi (Örn: 11500)" value={tileCount} onChange={(e) => setTileCount(e.target.value)} className="px-4 py-3 rounded-xl bg-white border border-blue-300 text-base font-black" />
+                    <div className="p-3 rounded-xl bg-white border border-blue-200"><div className="text-[10px] font-bold text-slate-500">M² (×0,72)</div><div className="text-xl font-black text-blue-700">{formatNum(calcM2)} m²</div></div>
+                    <div className="p-3 rounded-xl bg-white border border-amber-200"><div className="text-[10px] font-bold text-slate-500">MASSE (×22 KG)</div><div className="text-xl font-black text-amber-700">-{formatNum(calcMasse)} t</div></div>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                    <div className="p-4 rounded-2xl bg-blue-50/40 border border-blue-200 space-y-2.5">
+                      <h3 className="text-xs font-extrabold text-blue-800">1. PRES DURUŞU</h3>
+                      <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={presMin} onChange={(e) => setPresMin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                      <input type="text" placeholder="Açıklama..." value={presDesc} onChange={(e) => setPresDesc(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                      <PhotoUploader photo={presPhoto} caption={presCap} onPhotoChange={setPresPhoto} onCaptionChange={setPresCap} />
+                    </div>
+                    <div className="p-4 rounded-2xl bg-amber-50/40 border border-amber-200 space-y-2.5">
+                      <h3 className="text-xs font-extrabold text-amber-800">2. SIRLAMA DURUŞU</h3>
+                      <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={sirMin} onChange={(e) => setSirMin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                      <input type="text" placeholder="Açıklama..." value={sirDesc} onChange={(e) => setSirDesc(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                      <PhotoUploader photo={sirPhoto} caption={sirCap} onPhotoChange={setSirPhoto} onCaptionChange={setSirCap} />
+                    </div>
+                    <div className="p-4 rounded-2xl bg-rose-50/40 border border-rose-200 space-y-2.5">
+                      <h3 className="text-xs font-extrabold text-rose-800">3. MAKİNE BAKIM DURUŞU</h3>
+                      <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={makMin} onChange={(e) => setMakMin(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                      <input type="text" placeholder="Açıklama..." value={makDesc} onChange={(e) => setMakDesc(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                      <PhotoUploader photo={makPhoto} caption={makCap} onPhotoChange={setMakPhoto} onCaptionChange={setMakCap} />
+                    </div>
+                  </div>
+                  <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                </form>
+
+                <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
+                  <h3 className="text-sm sm:text-base font-extrabold">Kaydedilen Pres Üretim & Duruş Kayıtları</h3>
+                  {prodLogs.map(r => (
+                    <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-black">{r.pres}</span>
+                          <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                          <span className="text-sm font-black text-blue-700">{formatNum(r.m2)} m²</span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-1">Pres: {r.presDownMin}dk ({r.presDownDesc || '-'}) • Sırlama: {r.sirlamaDownMin}dk ({r.sirlamaDownDesc || '-'}) • Bakım: {r.makinaDownMin}dk ({r.makinaDownDesc || '-'})</div>
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" onClick={() => { setProdEditId(r.id); setPDate(r.date); setPShift(r.shift); setPPres(r.pres); setTileCount(String(r.tileCount || '')); setPresMin(String(r.presDownMin || '')); setPresDesc(r.presDownDesc || ''); setSirMin(String(r.sirlamaDownMin || '')); setSirDesc(r.sirlamaDownDesc || ''); setMakMin(String(r.makinaDownMin || '')); setMakDesc(r.makinaDownDesc || ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setProdLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {tab === 'DISK' && (
+              <div className="space-y-4">
+                <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                  <h2 className="text-base font-extrabold">Disk Stoğu (DT1 - DT3 - DL1 - DL2 - DL3 - DL4)</h2>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {DISK_TYPES.map(t => (
+                      <div key={t} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-center">
+                        <div className="text-xs font-black text-slate-500">{t}</div>
+                        <div className="text-2xl font-black text-blue-700 mt-1">{diskStock?.[t] ?? 0}</div>
+                        {isFormen && <input type="number" inputMode="numeric" min="0" placeholder="Yeni stok" value={stockEdit[t]} onChange={(e) => setStockEdit(prev => ({ ...prev, [t]: e.target.value }))} className="mt-2 w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs text-center font-bold" />}
+                      </div>
+                    ))}
+                  </div>
+                  {isFormen && <button type="button" onClick={saveStockBulk} className="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Formen Disk Stoğunu Kaydet</button>}
+                </div>
+
+                <form onSubmit={saveDisk} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label><input type="date" value={dDate} onChange={(e) => setDDate(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm" /></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">PRES</label><select value={dPres} onChange={(e) => setDPres(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DİSK TİPİ</label><select value={dType} onChange={(e) => setDType(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{DISK_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DEĞİŞİM M²</label><input type="number" inputMode="decimal" placeholder="Örn: 48500" value={dM2} onChange={(e) => setDM2(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" /></div>
+                  <button type="submit" className="sm:col-span-4 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">Disk Değişimini Kaydet (-1 Stok)</button>
+                </form>
+
+                <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2">
+                  {diskLogs.map(r => (
+                    <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                      <div className="text-xs sm:text-sm font-bold">{isoToTR(r.date)} • {r.pres} • <span className="text-blue-700 font-black">{r.diskType}</span> • {formatNum(r.m2AtChange)} m²</div>
+                      <button type="button" onClick={() => deleteDisk(r)} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil (+1)</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {tab === 'BAKIM' && (
+              <form onSubmit={saveMaint} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <h2 className="text-base font-extrabold">Periyodik Bakım Çizelgesi (X İşaretlemeli)</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <DualDateFields isoDate={mDate} onChangeISO={setMDate} />
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">PRES / HAT</label><select value={mPres} onChange={(e) => setMPres(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {MAINT_ITEMS.map(item => (
+                    <button key={item} type="button" onClick={() => setMChecks(prev => ({ ...prev, [item]: !prev[item] }))} className={`p-4 rounded-2xl border text-center space-y-2 ${mChecks[item] ? 'bg-blue-50 border-blue-500' : 'bg-white border-slate-200'}`}>
+                      <div className="text-xs font-extrabold text-slate-800">{item}</div>
+                      <div className="w-9 h-9 mx-auto rounded-xl border-2 border-slate-300 flex items-center justify-center font-black text-blue-600">{mChecks[item] ? 'X' : ''}</div>
+                    </button>
+                  ))}
+                </div>
+                <textarea rows={2} placeholder="Bakım notu / açıklama..." value={mNote} onChange={(e) => setMNote(e.target.value)} className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm" />
+                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Bakım Çizelgesini Kaydet</button></div>
+              </form>
+            )}
+
+            {tab === 'SILO' && (
+              <form onSubmit={saveSilo} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <h2 className="text-base font-extrabold">Çalışan Silolar (8 Adet Silo Kutusu)</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input type="date" value={sDate} onChange={(e) => setSDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                  <select value={sShift} onChange={(e) => setSShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                  <select value={sPres} onChange={(e) => setSPres(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {sBoxes.map((v, idx) => (
+                    <div key={idx}><label className="block text-[10px] font-extrabold text-slate-500 mb-1">{idx + 1}. SİLO KUTUSU</label><input type="text" placeholder={`Örn: S-${idx + 1}`} value={v} onChange={(e) => { const n = [...sBoxes]; n[idx] = e.target.value; setSBoxes(n); }} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold" /></div>
+                  ))}
+                </div>
+                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Silo Bilgilerini Kaydet</button></div>
+              </form>
+            )}
+
+            {tab === 'GAZ' && (
+              <form onSubmit={saveGas} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <h2 className="text-base font-extrabold">Günlük Gaz Sayaç Girişi</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <DualDateFields isoDate={gDate} onChangeISO={setGDate} />
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">PRES / HAT</label><select value={gPres} onChange={(e) => setGPres(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">GAZ SAYAÇ (M³)</label><input type="number" inputMode="decimal" step="0.1" placeholder="Örn: 124560.5" value={gVal} onChange={(e) => setGVal(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-bold" required /></div>
+                </div>
+                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-orange-600 text-white font-extrabold text-sm">💾 Gaz Sayaç Değerini Kaydet</button></div>
+              </form>
+            )}
+
+            {tab === 'EGITIM' && (
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><h2 className="text-base font-extrabold">📚 Operatör Eğitim & Prosedür Rehberi</h2><p className="text-xs text-slate-500">Sadece Formen (Fo) hesapları yeni eğitim ekleyebilir.</p></div>
+                  {isFormen && <button type="button" onClick={() => setEduCreateOpen(!eduCreateOpen)} className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">+ Eğitim Yarat (Şef)</button>}
+                </div>
+                {isFormen && eduCreateOpen && (
+                  <form onSubmit={saveCourse} className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+                    <input type="text" placeholder="Eğitim / Konu Başlığı..." value={eduTitle} onChange={(e) => setEduTitle(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white border border-emerald-300 text-sm font-bold" required />
+                    {eduSteps.map((st, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+                        <div className="text-xs font-extrabold text-slate-600">Adım {idx + 1}</div>
+                        <PhotoUploader photo={st.photo} caption={st.desc} onPhotoChange={(p) => { const n = [...eduSteps]; n[idx].photo = p; setEduSteps(n); }} onCaptionChange={(d) => { const n = [...eduSteps]; n[idx].desc = d; setEduSteps(n); }} />
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <button type="button" onClick={() => setEduSteps(prev => [...prev, { photo: '', desc: '' }])} className="px-4 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-700 text-xs font-extrabold">+ Fotoğraf ve Altına Açıklama Kutusu Ekle</button>
+                      <button type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">💾 Eğitimi Kaydet</button>
+                    </div>
+                  </form>
+                )}
+                <input type="text" placeholder="Konu başlığı ara..." value={eduSearch} onChange={(e) => setEduSearch(e.target.value)} className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm" />
+                {selectedCourse ? (
+                  <div className="space-y-3">
+                    <button type="button" onClick={() => setSelectedCourse(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-extrabold">← Listeye Dön</button>
+                    <h3 className="text-lg font-black">{selectedCourse.title}</h3>
+                    {selectedCourse.steps?.map((st, i) => (
+                      <div key={i} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        {st.photo && <img src={st.photo} alt="" className="max-h-72 rounded-xl object-contain" />}
+                        <p className="text-sm font-semibold">{st.desc}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {visibleCourses.length === 0 ? <p className="text-xs text-slate-400 col-span-2 py-6 text-center">Henüz eğitim konusu eklenmemiş.</p> : visibleCourses.map(c => (
+                      <button key={c.id} type="button" onClick={() => setSelectedCourse(c)} className="p-4 rounded-2xl bg-slate-50 hover:bg-blue-50 border border-slate-200 text-left space-y-1">
+                        <div className="text-sm font-extrabold text-slate-900">{c.title}</div>
+                        <div className="text-xs text-slate-500">{c.steps?.length || 0} Adım • {c.createdBy}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {tab === 'ANALIZ' && isFormen && (
+              <div className="space-y-4">
+                <DateRangeFilterBar startDate={aStart} endDate={aEnd} setStartDate={setAStart} setEndDate={setAEnd} extraRight={
+                  <div><label className="block text-[11px] font-extrabold uppercase text-slate-500 mb-1">PRES FİLTRESİ</label><select value={aPresFilter} onChange={(e) => setAPresFilter(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[42px] rounded-xl border border-slate-300 text-sm font-semibold bg-white"><option value="ALL">Tüm Presler</option>{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                } />
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {[['URETIM', 'Üretim & Duruş'], ['DISK', 'Disk Değişim'], ['BAKIM', 'Periyodik Bakım'], ['SILO', 'Çalışan Silolar'], ['GAZ', 'Gaz Sayaç']].map(([id, lbl]) => (
+                    <button key={id} type="button" onClick={() => setASubTab(id)} className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap ${aSubTab === id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700'}`}>{lbl}</button>
+                  ))}
+                </div>
+                {aSubTab === 'URETIM' && (
+                  <>
+                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[10px] font-extrabold text-slate-500">TOPLAM M²</div><div className="text-xl font-black text-blue-700">{formatNum(analStats.m2)}</div></div>
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[10px] font-extrabold text-slate-500">TOPLAM ADET</div><div className="text-xl font-black text-slate-900">{formatNum(analStats.tiles, 0)}</div></div>
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[10px] font-extrabold text-slate-500">PRES DURUŞU</div><div className="text-xl font-black text-blue-600">{analStats.pMin} dk</div></div>
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[10px] font-extrabold text-slate-500">SIRLAMA DURUŞU</div><div className="text-xl font-black text-amber-600">{analStats.sMin} dk</div></div>
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[10px] font-extrabold text-slate-500">MAKİNE BAKIM</div><div className="text-xl font-black text-rose-600">{analStats.kMin} dk</div></div>
+                    </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <SimpleBarChartCard title="Günlük Üretim (m²)" unit="m²" data={analStats.series.map(x => ({ label: x.label, value: x.m2 }))} />
+                      <StackedDowntimeChartCard title="Günlük Duruş Dağılımı (dk)" seriesMeta={[{ key: 'pres', label: 'Pres', colorClass: 'bg-blue-600' }, { key: 'sirlama', label: 'Sırlama', colorClass: 'bg-amber-500' }, { key: 'makina', label: 'Makine/Elektrik', colorClass: 'bg-rose-600' }]} data={analStats.series} />
+                    </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                      <ParetoCard title="En Çok Pres Duruşları" titleColor="text-blue-700" barColor="bg-blue-600" items={analStats.pPareto} />
+                      <ParetoCard title="En Çok Sırlama Duruşları" titleColor="text-amber-700" barColor="bg-amber-500" items={analStats.sPareto} />
+                      <ParetoCard title="En Çok Makine / Elektrik" titleColor="text-rose-700" barColor="bg-rose-600" items={analStats.kPareto} />
+                    </div>
+                  </>
+                )}
+                {aSubTab === 'DISK' && <div className="bg-white p-4 rounded-3xl border border-slate-200 text-xs space-y-2">{filteredDisk.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • <strong>{r.diskType}</strong> • {formatNum(r.m2AtChange)} m²</div>)}</div>}
+                {aSubTab === 'BAKIM' && <div className="bg-white p-4 rounded-3xl border border-slate-200 text-xs space-y-2">{filteredMaint.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • {(r.items || []).join(', ')}</div>)}</div>}
+                {aSubTab === 'SILO' && <div className="bg-white p-4 rounded-3xl border border-slate-200 text-xs space-y-2">{filteredSilo.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.shift} • {r.pres} • {(r.activeBoxes || []).join(', ')}</div>)}</div>}
+                {aSubTab === 'GAZ' && <div className="bg-white p-4 rounded-3xl border border-slate-200 text-xs space-y-2">{filteredGas.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • <strong>{formatNum(r.meterValue)} m³</strong></div>)}</div>}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+    // BÖLÜM 3: SIRLAMA OPERATÖRÜ (S) & FORMEN TIKLAMALI ANALİZ
+    // =========================================================================
+    function SirlamaSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
+      const isFormen = currentUser.role === 'FO';
+      const [mode, setMode] = useState('ENTRY');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [line, setLine] = useState(SIRLAMA_LINES[0]);
+      const [m2, setM2] = useState('');
+      const [productName, setProductName] = useState('');
+      const [sirMin, setSirMin] = useState(''); const [sirDesc, setSirDesc] = useState(''); const [sirPhoto, setSirPhoto] = useState(''); const [sirCap, setSirCap] = useState('');
+      const [makMin, setMakMin] = useState(''); const [makDesc, setMakDesc] = useState(''); const [makPhoto, setMakPhoto] = useState(''); const [makCap, setMakCap] = useState('');
+      const [selectedLines, setSelectedLines] = useState([...SIRLAMA_LINES]);
+      const [startDate, setStartDate] = useState(addDaysISO(-6));
+      const [endDate, setEndDate] = useState(todayISO());
+
+      const resetForm = () => {
+        setEditId(null); setM2(''); setProductName('');
+        setSirMin(''); setSirDesc(''); setSirPhoto(''); setSirCap('');
+        setMakMin(''); setMakDesc(''); setMakPhoto(''); setMakCap('');
+      };
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        const rec = {
+          id: editId || genId(), date, shift, line,
+          m2: Number(m2) || 0, productName: productName.trim(),
+          sirlamaDownMin: Number(sirMin) || 0, sirlamaDownDesc: sirDesc.trim(), sirlamaPhoto: sirPhoto, sirlamaPhotoCap: sirCap,
+          makinaDownMin: Number(makMin) || 0, makinaDownDesc: makDesc.trim(), makinaPhoto: makPhoto, makinaPhotoCap: makCap,
+          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+        };
+        if (editId) { setLogs(prev => prev.map(x => x.id === editId ? rec : x)); notify('Sırlama kaydı güncellendi.'); }
+        else { setLogs(prev => [rec, ...prev]); notify('Sırlama kaydı eklendi.'); }
+        resetForm();
+      };
+
+      const toggleLine = (l) => setSelectedLines(prev => prev.includes(l) ? prev.filter(x => x !== l) : [...prev, l]);
+
+      const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate && selectedLines.includes(r.line)), [logs, startDate, endDate, selectedLines]);
+      const stats = useMemo(() => {
+        const totalM2 = filtered.reduce((s, r) => s + (Number(r.m2) || 0), 0);
+        const sirTotal = filtered.reduce((s, r) => s + (Number(r.sirlamaDownMin) || 0), 0);
+        const makTotal = filtered.reduce((s, r) => s + (Number(r.makinaDownMin) || 0), 0);
+        const byLine = SIRLAMA_LINES.map(l => ({ line: l, m2: logs.filter(r => r.date >= startDate && r.date <= endDate && r.line === l).reduce((s, r) => s + (Number(r.m2) || 0), 0) }));
+        const pareto = buildPareto([
+          ...filtered.map(r => ({ reason: `Sırlama (${r.line}): ${r.sirlamaDownDesc || 'Belirtilmemiş'}`, minutes: r.sirlamaDownMin })),
+          ...filtered.map(r => ({ reason: `Bakım (${r.line}): ${r.makinaDownDesc || 'Belirtilmemiş'}`, minutes: r.makinaDownMin }))
+        ]);
+        return { totalM2, sirTotal, makTotal, byLine, pareto };
+      }, [filtered, logs, startDate, endDate]);
+
+      return (
+        <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+          {isFormen && (
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setMode('ENTRY')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ENTRY' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}`}>Veri Girişi</button>
+              <button type="button" onClick={() => setMode('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ANALIZ' ? 'bg-cyan-600 text-white' : 'bg-white border border-slate-200'}`}>📊 Şef Data & Analiz</button>
+            </div>
+          )}
+
+          {mode === 'ENTRY' ? (
+            <>
+              <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Sırlama Kaydını Düzenle' : 'Sırlama Vardiya Veri Girişi'}</h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                  <select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                  <select value={line} onChange={(e) => setLine(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{SIRLAMA_LINES.map(l => <option key={l}>{l}</option>)}</select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-cyan-50/60 border border-cyan-200">
+                  <div><label className="block text-[11px] font-extrabold text-cyan-900 mb-1">{line} - METREKARE (M²)</label><input type="number" inputMode="decimal" step="0.01" min="0" placeholder="Örn: 6400" value={m2} onChange={(e) => setM2(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-cyan-300 text-base font-black" /></div>
+                  <div><label className="block text-[11px] font-extrabold text-cyan-900 mb-1">ÜRÜN ADI</label><input type="text" placeholder="Örn: 60x120 Traverten" value={productName} onChange={(e) => setProductName(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-cyan-300 text-sm font-bold" /></div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-2.5">
+                    <h3 className="text-xs font-extrabold text-amber-800">1. SIRLAMA DURUŞU</h3>
+                    <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={sirMin} onChange={(e) => setSirMin(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                    <input type="text" placeholder="Açıklama..." value={sirDesc} onChange={(e) => setSirDesc(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                    <PhotoUploader photo={sirPhoto} caption={sirCap} onPhotoChange={setSirPhoto} onCaptionChange={setSirCap} />
+                  </div>
+                  <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-2.5">
+                    <h3 className="text-xs font-extrabold text-rose-800">2. MAKİNE BAKIM DURUŞU</h3>
+                    <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={makMin} onChange={(e) => setMakMin(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                    <input type="text" placeholder="Açıklama..." value={makDesc} onChange={(e) => setMakDesc(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                    <PhotoUploader photo={makPhoto} caption={makCap} onPhotoChange={setMakPhoto} onCaptionChange={setMakCap} />
+                  </div>
+                </div>
+                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-cyan-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
+                <h3 className="text-sm font-extrabold">Kaydedilen Sırlama Verileri</h3>
+                {logs.map(r => (
+                  <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-cyan-600 text-white text-xs font-black">{r.line}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-cyan-700">{formatNum(r.m2)} m²</span></div>
+                      <div className="text-xs text-slate-700 font-semibold mt-1">{r.productName || '-'} • Sırlama: {r.sirlamaDownMin}dk ({r.sirlamaDownDesc || '-'}) • Bakım: {r.makinaDownMin}dk ({r.makinaDownDesc || '-'})</div>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      {(r.sirlamaPhoto || r.makinaPhoto) && <button type="button" onClick={() => openLightbox([r.sirlamaPhoto && { url: r.sirlamaPhoto, title: `${r.line} Sırlama`, caption: r.sirlamaPhotoCap || r.sirlamaDownDesc }, r.makinaPhoto && { url: r.makinaPhoto, title: `${r.line} Bakım`, caption: r.makinaPhotoCap || r.makinaDownDesc }].filter(Boolean))} className="px-3 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto</button>}
+                      <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setLine(r.line); setM2(String(r.m2 || '')); setProductName(r.productName || ''); setSirMin(String(r.sirlamaDownMin || '')); setSirDesc(r.sirlamaDownDesc || ''); setMakMin(String(r.makinaDownMin || '')); setMakDesc(r.makinaDownDesc || ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                      <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-600 mr-2">HAT SEÇİMİ (TİKLEMELİ):</span>
+                {SIRLAMA_LINES.map(l => (
+                  <label key={l} className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer flex items-center gap-2 ${selectedLines.includes(l) ? 'bg-cyan-50 border-cyan-500 text-cyan-900' : 'bg-white border-slate-200 text-slate-500'}`}>
+                    <input type="checkbox" checked={selectedLines.includes(l)} onChange={() => toggleLine(l)} className="rounded text-cyan-600" />
+                    <span>{l}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">SEÇİLİ HATLARDAN M²</div><div className="text-2xl font-black text-cyan-700">{formatNum(stats.totalM2)} m²</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">SIRLAMA DURUŞU</div><div className="text-2xl font-black text-amber-600">{stats.sirTotal} dk</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">MAKİNE BAKIM DURUŞU</div><div className="text-2xl font-black text-rose-600">{stats.makTotal} dk</div></div>
+              </div>
+              <SimpleBarChartCard title="Hat Bazlı Toplam Metrekare" unit="m²" colorClass="bg-cyan-600" data={stats.byLine.map(x => ({ label: x.line, value: x.m2 }))} />
+              <ParetoCard title="Sırlama & Bakım Duruş Paretosu" titleColor="text-rose-700" barColor="bg-rose-600" items={stats.pareto} />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // BÖLÜM 4: FIRIN OPERATÖRÜ (F) - ÜRETİM & AYRI DURUŞ SAYFASI
+    // =========================================================================
+    function FirinSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
+      const isFormen = currentUser.role === 'FO';
+      const [tab, setTab] = useState('URETIM');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [kiln, setKiln] = useState(FIRIN_LIST[0]);
+      const [productName, setProductName] = useState('');
+      const [m2, setM2] = useState('');
+      const [downType, setDownType] = useState('FIRIN');
+      const [downMin, setDownMin] = useState('');
+      const [downDesc, setDownDesc] = useState('');
+      const [photo, setPhoto] = useState('');
+      const [photoCap, setPhotoCap] = useState('');
+      const [startDate, setStartDate] = useState(addDaysISO(-6));
+      const [endDate, setEndDate] = useState(todayISO());
+
+      const saveEntry = (e) => {
+        e.preventDefault();
+        const isDownTab = tab === 'DURUS';
+        const existing = editId ? logs.find(x => x.id === editId) : null;
+        const rec = {
+          id: editId || genId(), date, shift, kiln,
+          productName: isDownTab ? (existing?.productName || '') : productName.trim(),
+          m2: isDownTab ? (existing?.m2 || 0) : (Number(m2) || 0),
+          kilnDownMin: isDownTab && downType === 'FIRIN' ? (Number(downMin) || 0) : (existing?.kilnDownMin || 0),
+          kilnDownDesc: isDownTab && downType === 'FIRIN' ? downDesc.trim() : (existing?.kilnDownDesc || ''),
+          makinaDownMin: isDownTab && downType === 'MAKINA' ? (Number(downMin) || 0) : (existing?.makinaDownMin || 0),
+          makinaDownDesc: isDownTab && downType === 'MAKINA' ? downDesc.trim() : (existing?.makinaDownDesc || ''),
+          photo: photo || existing?.photo || '', photoCaption: photoCap || existing?.photoCaption || '',
+          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+        };
+        if (editId) { setLogs(prev => prev.map(x => x.id === editId ? rec : x)); setEditId(null); notify('Fırın kaydı güncellendi.'); }
+        else { setLogs(prev => [rec, ...prev]); notify(isDownTab ? 'Fırın duruşu kaydedildi.' : 'Fırın üretimi kaydedildi.'); }
+        setProductName(''); setM2(''); setDownMin(''); setDownDesc(''); setPhoto(''); setPhotoCap('');
+      };
+
+      const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate), [logs, startDate, endDate]);
+      const stats = useMemo(() => {
+        const byKiln = FIRIN_LIST.map(k => ({
+          kiln: k,
+          m2: filtered.filter(r => r.kiln === k).reduce((s, r) => s + (Number(r.m2) || 0), 0),
+          pareto: buildPareto([
+            ...filtered.filter(r => r.kiln === k).map(r => ({ reason: `Fırın Duruşu: ${r.kilnDownDesc || 'Belirtilmemiş'}`, minutes: r.kilnDownMin })),
+            ...filtered.filter(r => r.kiln === k).map(r => ({ reason: `Makine Bakım: ${r.makinaDownDesc || 'Belirtilmemiş'}`, minutes: r.makinaDownMin }))
+          ])
+        }));
+        return { byKiln };
+      }, [filtered]);
+
+      return (
+        <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setTab('URETIM')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'URETIM' ? 'bg-orange-600 text-white' : 'bg-white border border-slate-200'}`}>Üretim Girişi</button>
+            <button type="button" onClick={() => setTab('DURUS')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'DURUS' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200'}`}>Duruş Sayfası</button>
+            {isFormen && <button type="button" onClick={() => setTab('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'ANALIZ' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}`}>📊 Şef Data & Analiz</button>}
+          </div>
+
+          {tab !== 'ANALIZ' ? (
+            <>
+              <form onSubmit={saveEntry} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <h2 className="text-base sm:text-lg font-extrabold">{tab === 'URETIM' ? 'Fırın Vardiya Üretim Girişi' : 'Fırın Duruş Girişi (Fırın / Makine Bakım)'}</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                  <select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                  <select value={kiln} onChange={(e) => setKiln(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{FIRIN_LIST.map(k => <option key={k}>{k}</option>)}</select>
+                </div>
+
+                {tab === 'URETIM' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-orange-50/60 border border-orange-200">
+                    <div><label className="block text-[11px] font-extrabold text-orange-900 mb-1">ÜRÜN ADI</label><input type="text" placeholder="Örn: 60x60 Porselen" value={productName} onChange={(e) => setProductName(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-orange-300 text-sm font-bold" required /></div>
+                    <div><label className="block text-[11px] font-extrabold text-orange-900 mb-1">METREKARE (M²)</label><input type="number" inputMode="decimal" step="0.01" min="0" placeholder="Örn: 7200" value={m2} onChange={(e) => setM2(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-orange-300 text-base font-black" required /></div>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-3">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => setDownType('FIRIN')} className={`py-2.5 rounded-xl text-xs font-extrabold border ${downType === 'FIRIN' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-700 border-slate-300'}`}>Fırın Duruşu</button>
+                      <button type="button" onClick={() => setDownType('MAKINA')} className={`py-2.5 rounded-xl text-xs font-extrabold border ${downType === 'MAKINA' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300'}`}>Makine Bakım Duruşu</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={downMin} onChange={(e) => setDownMin(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" required />
+                      <input type="text" placeholder="Duruş açıklaması..." value={downDesc} onChange={(e) => setDownDesc(e.target.value)} className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" required />
+                    </div>
+                    <PhotoUploader photo={photo} caption={photoCap} onPhotoChange={setPhoto} onCaptionChange={setPhotoCap} />
+                  </div>
+                )}
+                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-orange-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
+                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Verileri</h3>
+                {logs.map(r => (
+                  <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-orange-600 text-white text-xs font-black">{r.kiln}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-orange-700">{formatNum(r.m2)} m²</span></div>
+                      <div className="text-xs text-slate-700 mt-1">{r.productName || '-'} • Fırın Duruş: {r.kilnDownMin || 0}dk ({r.kilnDownDesc || '-'}) • Bakım: {r.makinaDownMin || 0}dk ({r.makinaDownDesc || '-'})</div>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      {r.photo && <button type="button" onClick={() => openLightbox([{ url: r.photo, title: r.kiln, caption: r.photoCaption || r.kilnDownDesc || r.makinaDownDesc }])} className="px-3 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto</button>}
+                      <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setKiln(r.kiln); setProductName(r.productName || ''); setM2(String(r.m2 || '')); setTab('URETIM'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                      <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {stats.byKiln.map(k => (
+                  <div key={k.kiln} className="space-y-3">
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200"><div className="text-xs font-extrabold text-orange-700">{k.kiln} TOPLAM M²</div><div className="text-3xl font-black text-slate-900 mt-1">{formatNum(k.m2)} m²</div></div>
+                    <ParetoCard title={`${k.kiln} Duruş Paretosu (Sebepleriyle)`} titleColor="text-rose-700" barColor="bg-orange-600" items={k.pareto} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // BÖLÜM 5: PAKETLEME OPERATÖRÜ (Pa) - ÇOKLU ÜRÜN, HATA % & AĞIRLIKLI KALİTE
+    // =========================================================================
+    function PaketlemeSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
+      const isFormen = currentUser.role === 'FO';
+      const [mode, setMode] = useState('ENTRY');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [line, setLine] = useState(PAKET_LINES[0]);
+      const [products, setProducts] = useState([{ productName: '', m2: '', qualityPct: '98', defectsText: '' }]);
+      const [downType, setDownType] = useState('PAKETLEME');
+      const [downMin, setDownMin] = useState(''); const [downDesc, setDownDesc] = useState('');
+      const [photo, setPhoto] = useState(''); const [photoCap, setPhotoCap] = useState('');
+      const [selectedLines, setSelectedLines] = useState([...PAKET_LINES]);
+      const [startDate, setStartDate] = useState(addDaysISO(-6));
+      const [endDate, setEndDate] = useState(todayISO());
+
+      const addProductRow = () => setProducts(prev => [...prev, { productName: '', m2: '', qualityPct: '98', defectsText: '' }]);
+      const removeProductRow = (i) => setProducts(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev);
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        const cleaned = products.map(p => ({ productName: p.productName.trim(), m2: Number(p.m2) || 0, qualityPct: Number(p.qualityPct) || 0, defectsText: p.defectsText.trim() })).filter(p => p.productName || p.m2 > 0);
+        const totalM2 = cleaned.reduce((s, p) => s + p.m2, 0);
+        const weightedQuality = totalM2 > 0 ? cleaned.reduce((s, p) => s + p.m2 * p.qualityPct, 0) / totalM2 : 0;
+        const rec = {
+          id: editId || genId(), date, shift, line, products: cleaned, totalM2, weightedQuality,
+          paketDownMin: downType === 'PAKETLEME' ? (Number(downMin) || 0) : 0,
+          paketDownDesc: downType === 'PAKETLEME' ? downDesc.trim() : '',
+          makinaDownMin: downType === 'MAKINA' ? (Number(downMin) || 0) : 0,
+          makinaDownDesc: downType === 'MAKINA' ? downDesc.trim() : '',
+          photo, photoCaption: photoCap, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+        };
+        if (editId) { setLogs(prev => prev.map(x => x.id === editId ? rec : x)); setEditId(null); notify('Paketleme kaydı güncellendi.'); }
+        else { setLogs(prev => [rec, ...prev]); notify('Paketleme kaydı eklendi.'); }
+        setProducts([{ productName: '', m2: '', qualityPct: '98', defectsText: '' }]); setDownMin(''); setDownDesc(''); setPhoto(''); setPhotoCap('');
+      };
+
+      const toggleLine = (l) => setSelectedLines(prev => prev.includes(l) ? prev.filter(x => x !== l) : [...prev, l]);
+
+      const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate && selectedLines.includes(r.line)), [logs, startDate, endDate, selectedLines]);
+      const stats = useMemo(() => {
+        const totalM2 = filtered.reduce((s, r) => s + (Number(r.totalM2) || 0), 0);
+        let weightedSum = 0;
+        const productDefects = [];
+        filtered.forEach(r => {
+          (r.products || []).forEach(p => {
+            const pm2 = Number(p.m2) || 0;
+            const pq = Number(p.qualityPct) || 0;
+            weightedSum += pm2 * pq;
+            if (p.defectsText) productDefects.push({ line: r.line, productName: p.productName || 'Ürün', m2: pm2, qualityPct: pq, defectsText: p.defectsText });
+          });
+        });
+        const avgQuality = totalM2 > 0 ? weightedSum / totalM2 : 0;
+        const totalDown = filtered.reduce((s, r) => s + (Number(r.paketDownMin) || 0) + (Number(r.makinaDownMin) || 0), 0);
+        const pareto = buildPareto([
+          ...filtered.map(r => ({ reason: `Paketleme (${r.line}): ${r.paketDownDesc || 'Belirtilmemiş'}`, minutes: r.paketDownMin })),
+          ...filtered.map(r => ({ reason: `Bakım (${r.line}): ${r.makinaDownDesc || 'Belirtilmemiş'}`, minutes: r.makinaDownMin }))
+        ]);
+        return { totalM2, avgQuality, totalDown, productDefects, pareto };
+      }, [filtered]);
+
+      return (
+        <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+          {isFormen && (
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setMode('ENTRY')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ENTRY' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}`}>Veri Girişi</button>
+              <button type="button" onClick={() => setMode('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${mode === 'ANALIZ' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}`}>📊 Şef Data & Analiz</button>
+            </div>
+          )}
+
+          {mode === 'ENTRY' ? (
+            <>
+              <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Paketleme Kaydını Düzenle' : 'Paketleme Vardiya Veri Girişi'}</h2>
+                  <button type="button" onClick={addProductRow} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">+ Ürün Ekle</button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold" required />
+                  <select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                  <select value={line} onChange={(e) => setLine(e.target.value)} className="px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{PAKET_LINES.map(l => <option key={l}>{l}</option>)}</select>
+                </div>
+
+                <div className="space-y-3">
+                  {products.map((p, idx) => (
+                    <div key={idx} className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-emerald-900">Ürün #{idx + 1}</span>
+                        {products.length > 1 && <button type="button" onClick={() => removeProductRow(idx)} className="text-xs font-bold text-rose-600">Kaldır</button>}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <input type="text" placeholder="Ürün Adı" value={p.productName} onChange={(e) => { const n = [...products]; n[idx].productName = e.target.value; setProducts(n); }} className="px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                        <input type="number" inputMode="decimal" placeholder="Toplam m²" value={p.m2} onChange={(e) => { const n = [...products]; n[idx].m2 = e.target.value; setProducts(n); }} className="px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                        <input type="number" inputMode="decimal" step="0.1" min="0" max="100" placeholder="Kalite %" value={p.qualityPct} onChange={(e) => { const n = [...products]; n[idx].qualityPct = e.target.value; setProducts(n); }} className="px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                      </div>
+                      <input type="text" placeholder="En çok gelen 3 hata ve %'leri (Örn: Kenar kırığı %1.2, Tonaj %0.5, Eğrilik %0.3)" value={p.defectsText} onChange={(e) => { const n = [...products]; n[idx].defectsText = e.target.value; setProducts(n); }} className="w-full px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setDownType('PAKETLEME')} className={`py-2 rounded-xl text-xs font-extrabold border ${downType === 'PAKETLEME' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-700 border-slate-300'}`}>Paketleme Duruşu</button>
+                    <button type="button" onClick={() => setDownType('MAKINA')} className={`py-2 rounded-xl text-xs font-extrabold border ${downType === 'MAKINA' ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-300'}`}>Makine Bakım Duruşu</button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input type="number" inputMode="numeric" min="0" placeholder="Dakika" value={downMin} onChange={(e) => setDownMin(e.target.value)} className="px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold" />
+                    <input type="text" placeholder="Duruş açıklaması..." value={downDesc} onChange={(e) => setDownDesc(e.target.value)} className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-sm" />
+                  </div>
+                  <PhotoUploader photo={photo} caption={photoCap} onPhotoChange={setPhoto} onCaptionChange={setPhotoCap} />
+                </div>
+                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-emerald-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
+                <h3 className="text-sm font-extrabold">Kaydedilen Paketleme Verileri</h3>
+                {logs.map(r => (
+                  <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white text-xs font-black">{r.line}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-emerald-700">{formatNum(r.totalM2)} m² • %{formatNum(r.weightedQuality, 1)}</span></div>
+                      <div className="text-xs text-slate-600 mt-1">{(r.products || []).map(p => `${p.productName} (${formatNum(p.m2)}m², %${p.qualityPct})`).join(' | ')}</div>
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      {r.photo && <button type="button" onClick={() => openLightbox([{ url: r.photo, title: r.line, caption: r.photoCaption || r.paketDownDesc || r.makinaDownDesc }])} className="px-3 py-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto</button>}
+                      <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setLine(r.line); setProducts(r.products?.length ? r.products.map(x => ({ productName: x.productName || '', m2: String(x.m2 || ''), qualityPct: String(x.qualityPct || ''), defectsText: x.defectsText || '' })) : [{ productName: '', m2: '', qualityPct: '98', defectsText: '' }]); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-2 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                      <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 shadow-sm flex flex-wrap items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-600 mr-2">HAT SEÇİMİ:</span>
+                {PAKET_LINES.map(l => (
+                  <label key={l} className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer flex items-center gap-2 ${selectedLines.includes(l) ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-white border-slate-200 text-slate-500'}`}>
+                    <input type="checkbox" checked={selectedLines.includes(l)} onChange={() => toggleLine(l)} className="rounded text-emerald-600" />
+                    <span>{l}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">TOPLAM M²</div><div className="text-2xl font-black text-emerald-700">{formatNum(stats.totalM2)} m²</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">M² AĞIRLIKLI GENEL KALİTE</div><div className="text-2xl font-black text-blue-700">%{formatNum(stats.avgQuality, 2)}</div></div>
+                <div className="bg-white p-4 rounded-2xl border border-slate-200"><div className="text-[11px] font-extrabold text-slate-500">TOPLAM DURUŞ</div><div className="text-2xl font-black text-rose-600">{stats.totalDown} dk</div></div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm space-y-2">
+                <h3 className="text-sm font-extrabold text-slate-900">Ürün Bazlı En Yaygın 3 Hata</h3>
+                {stats.productDefects.length === 0 ? <p className="text-xs text-slate-400">Hata notu bulunmuyor.</p> : stats.productDefects.map((d, i) => (
+                  <div key={i} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap justify-between gap-2">
+                    <span><strong>{d.line} • {d.productName}:</strong> {d.defectsText}</span>
+                    <span className="font-black text-emerald-700">{formatNum(d.m2)} m² • %{d.qualityPct}</span>
+                  </div>
+                ))}
+              </div>
+              <ParetoCard title="Paketleme Duruş Paretosu" titleColor="text-rose-700" barColor="bg-emerald-600" items={stats.pareto} />
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // BÖLÜM 6: YÖNETİM (Y) - SADE FABRİKA GENEL ÖZET PANELİ
+    // =========================================================================
+    function YonetimSummarySection({ hammaddeLogs, masseStock, presLogs, sirlamaLogs, firinLogs, paketLogs }) {
+      const [startDate, setStartDate] = useState(addDaysISO(-6));
+      const [endDate, setEndDate] = useState(todayISO());
+
+      const summary = useMemo(() => {
+        const hF = hammaddeLogs.filter(r => r.date >= startDate && r.date <= endDate);
+        const pF = presLogs.filter(r => r.date >= startDate && r.date <= endDate);
+        const sF = sirlamaLogs.filter(r => r.date >= startDate && r.date <= endDate);
+        const fF = firinLogs.filter(r => r.date >= startDate && r.date <= endDate);
+        const kF = paketLogs.filter(r => r.date >= startDate && r.date <= endDate);
+
+        const hSlurry = hF.reduce((s, r) => s + (Number(r.slurryTon) || 0), 0);
+        const hMasseAdded = hF.reduce((s, r) => s + (Number(r.masseAddedTon) || 0), 0);
+        const hDown = hF.reduce((s, r) => s + (Number(r.downtimeMin) || 0), 0);
+        const totalMasseAddedAll = hammaddeLogs.reduce((s, r) => s + (Number(r.masseAddedTon) || 0), 0);
+        const totalMasseConsumedAll = presLogs.reduce((s, r) => s + ((Number(r.m2) || 0) * 22) / 1000, 0);
+        const currentStock = (Number(masseStock?.baseTon) || 0) + totalMasseAddedAll - totalMasseConsumedAll;
+
+        const pM2 = pF.reduce((s, r) => s + (Number(r.m2) || 0), 0);
+        const pDown = pF.reduce((s, r) => s + (Number(r.presDownMin) || 0) + (Number(r.sirlamaDownMin) || 0) + (Number(r.makinaDownMin) || 0), 0);
+
+        const sM2 = sF.reduce((s, r) => s + (Number(r.m2) || 0), 0);
+        const sDown = sF.reduce((s, r) => s + (Number(r.sirlamaDownMin) || 0) + (Number(r.makinaDownMin) || 0), 0);
+
+        const fM2 = fF.reduce((s, r) => s + (Number(r.m2) || 0), 0);
+        const fDown = fF.reduce((s, r) => s + (Number(r.kilnDownMin) || 0) + (Number(r.makinaDownMin) || 0), 0);
+
+        const kM2 = kF.reduce((s, r) => s + (Number(r.totalM2) || 0), 0);
+        const kDown = kF.reduce((s, r) => s + (Number(r.paketDownMin) || 0) + (Number(r.makinaDownMin) || 0), 0);
+        const kQuality = kM2 > 0 ? kF.reduce((s, r) => s + (Number(r.totalM2) || 0) * (Number(r.weightedQuality) || 0), 0) / kM2 : 0;
+
+        return { hSlurry, hMasseAdded, hDown, currentStock, pM2, pDown, sM2, sDown, fM2, fDown, kM2, kDown, kQuality };
+      }, [hammaddeLogs, masseStock, presLogs, sirlamaLogs, firinLogs, paketLogs, startDate, endDate]);
+
+      return (
+        <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
+          <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2">
+              <div className="text-xs font-black uppercase text-amber-600">1. Hammadde Özeti</div>
+              <div className="text-sm font-bold flex justify-between"><span>Çamur Üretimi:</span><span>{formatNum(summary.hSlurry)} t</span></div>
+              <div className="text-sm font-bold flex justify-between"><span>Masse Üretimi:</span><span>{formatNum(summary.hMasseAdded)} t</span></div>
+              <div className="text-sm font-bold flex justify-between"><span>Toplam Duruş:</span><span className="text-rose-600">{summary.hDown} dk</span></div>
+              <div className="text-sm font-black flex justify-between pt-2 border-t"><span>Anlık Stok:</span><span className="text-blue-700">{formatNum(summary.currentStock)} t</span></div>
+            </div>
+            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2">
+              <div className="text-xs font-black uppercase text-blue-600">2. Pres Özeti</div>
+              <div className="text-2xl font-black text-slate-900">{formatNum(summary.pM2)} m²</div>
+              <div className="text-sm font-bold text-rose-600">Toplam Duruş: {summary.pDown} dk</div>
+            </div>
+            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2">
+              <div className="text-xs font-black uppercase text-cyan-600">3. Sırlama Özeti</div>
+              <div className="text-2xl font-black text-slate-900">{formatNum(summary.sM2)} m²</div>
+              <div className="text-sm font-bold text-rose-600">Toplam Duruş: {summary.sDown} dk</div>
+            </div>
+            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2">
+              <div className="text-xs font-black uppercase text-orange-600">4. Fırın Özeti</div>
+              <div className="text-2xl font-black text-slate-900">{formatNum(summary.fM2)} m²</div>
+              <div className="text-sm font-bold text-rose-600">Toplam Duruş: {summary.fDown} dk</div>
+            </div>
+            <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2 md:col-span-2 lg:col-span-2">
+              <div className="text-xs font-black uppercase text-emerald-600">5. Paketleme Özeti</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div><div className="text-[11px] text-slate-500 font-bold">TOPLAM M²</div><div className="text-2xl font-black">{formatNum(summary.kM2)} m²</div></div>
+                <div><div className="text-[11px] text-slate-500 font-bold">TOPLAM DURUŞ</div><div className="text-2xl font-black text-rose-600">{summary.kDown} dk</div></div>
+                <div><div className="text-[11px] text-slate-500 font-bold">GENEL TOPLAM KALİTE</div><div className="text-2xl font-black text-emerald-700">%{formatNum(summary.kQuality, 2)}</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // ANA UYGULAMA (ORTAK BULUT FIRESTORE SENKRONİZASYONU + 7 PENCERE)
+    // =========================================================================
+    function App() {
+      const [fb, setFb] = useState(null);
+      const [fbUser, setFbUser] = useState(null);
+      const [cloudConnected, setCloudConnected] = useState(false);
+      const [sessionChecked, setSessionChecked] = useState(false);
+      const [currentUser, setCurrentUser] = useState(null);
+      const [activeDept, setActiveDept] = useState('PRES');
+
+      const [users, setUsers] = useState(PREDEFINED_USERS);
+      const [hammaddeLogs, setHammaddeLogs] = useState([]);
+      const [masseStock, setMasseStock] = useState({ baseTon: 0 });
+      const [presLogs, setPresLogs] = useState([]);
+      const [diskLogs, setDiskLogs] = useState([]);
+      const [diskStock, setDiskStock] = useState({ DT1: 10, DT3: 10, DL1: 10, DL2: 10, DL3: 10, DL4: 10 });
+      const [maintLogs, setMaintLogs] = useState([]);
+      const [siloLogs, setSiloLogs] = useState([]);
+      const [gasLogs, setGasLogs] = useState([]);
+      const [eduCourses, setEduCourses] = useState([]);
+      const [sirlamaLogs, setSirlamaLogs] = useState([]);
+      const [firinLogs, setFirinLogs] = useState([]);
+      const [paketLogs, setPaketLogs] = useState([]);
+
+      const [toast, setToast] = useState('');
+      const [lightbox, setLightbox] = useState(null);
+      const [confirmBox, setConfirmBox] = useState(null);
+      const hydratedRef = useRef({});
+      const restoreDoneRef = useRef(false);
+
+      const notify = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3200); };
+      const askDelete = (message, onConfirm) => setConfirmBox({ message, onConfirm });
+
+      useEffect(() => {
+        let unsubAuth = null;
+        window.__FB_PROMISE__.then(async (sdk) => {
+          setFb(sdk);
+          try {
+            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+              await sdk.signInWithCustomToken(sdk.auth, __initial_auth_token);
+            } else {
+              await sdk.signInAnonymously(sdk.auth);
+            }
+          } catch (e) { console.error(e); setSessionChecked(true); }
+          unsubAuth = sdk.onAuthStateChanged(sdk.auth, (u) => { setFbUser(u); if (!u) setSessionChecked(true); });
+        }).catch(() => setSessionChecked(true));
+        return () => { if (unsubAuth) unsubAuth(); };
+      }, []);
+
+      useEffect(() => {
+        if (!fb || !fbUser) return;
+        setCloudConnected(true);
+        const pub = (col) => fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', col);
+        const unsubs = [];
+
+        const syncList = (colName, setter, seed = null) => {
+          unsubs.push(fb.onSnapshot(pub(colName), (snap) => {
+            const list = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            if (list.length === 0 && seed && !hydratedRef.current[colName]) {
+              seed.forEach(item => fb.setDoc(fb.doc(pub(colName), item.id || item.username), item, { merge: true }).catch(() => {}));
+            } else {
+              list.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+              setter(list);
+            }
+            hydratedRef.current[colName] = true;
+          }));
+        };
+
+        syncList('users', (list) => {
+          const map = new Map();
+          PREDEFINED_USERS.forEach(u => map.set(u.username.toLowerCase(), u));
+          list.forEach(u => map.set((u.username || u.id).toLowerCase(), u));
+          setUsers(Array.from(map.values()));
+        }, PREDEFINED_USERS);
+
+        syncList('hammaddeLogs', setHammaddeLogs);
+        syncList('presLogs', setPresLogs);
+        syncList('diskLogs', setDiskLogs);
+        syncList('maintLogs', setMaintLogs);
+        syncList('siloLogs', setSiloLogs);
+        syncList('gasLogs', setGasLogs);
+        syncList('eduCourses', setEduCourses);
+        syncList('sirlamaLogs', setSirlamaLogs);
+        syncList('firinLogs', setFirinLogs);
+        syncList('paketLogs', setPaketLogs);
+
+        unsubs.push(fb.onSnapshot(fb.doc(pub('stocks'), 'masse'), (d) => { if (d.exists()) setMasseStock(d.data()); hydratedRef.current.masse = true; }));
+        unsubs.push(fb.onSnapshot(fb.doc(pub('stocks'), 'disks'), (d) => { if (d.exists()) setDiskStock(d.data()); hydratedRef.current.disks = true; }));
+
+        if (!restoreDoneRef.current) {
+          restoreDoneRef.current = true;
+          const sessRef = fb.doc(fb.db, 'artifacts', fb.appId, 'users', fbUser.uid, 'session', 'remember');
+          fb.onSnapshot(sessRef, (snap) => {
+            if (snap.exists() && snap.data()?.rememberMe && snap.data()?.user) {
+              setCurrentUser(snap.data().user);
+              setActiveDept(defaultDeptForRole(snap.data().user.role));
+            }
+            setSessionChecked(true);
+          });
+        }
+        return () => unsubs.forEach(fn => fn());
+      }, [fb, fbUser]);
+
+      const makeListSetter = (colName, currentList, localSetter) => (updater) => {
+        const nextList = typeof updater === 'function' ? updater(currentList) : updater;
+        localSetter(nextList);
+        if (!fb || !fbUser) return;
+        const pub = fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', colName);
+        const nextIds = new Set(nextList.map(x => x.id));
+        currentList.forEach(oldItem => { if (!nextIds.has(oldItem.id)) fb.deleteDoc(fb.doc(pub, oldItem.id)).catch(() => {}); });
+        nextList.forEach(item => { if (item.id) fb.setDoc(fb.doc(pub, item.id), item, { merge: true }).catch(() => {}); });
+      };
+
+      const saveUserToCloud = async (userObj) => {
+        const id = userObj.username.toLowerCase();
+        const rec = { ...userObj, id, username: id };
+        setUsers(prev => [...prev.filter(x => x.username.toLowerCase() !== id), rec]);
+        if (fb && fbUser) await fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'users'), id), rec, { merge: true });
+      };
+
+      const saveMasseStock = (val) => {
+        const next = typeof val === 'function' ? val(masseStock) : val;
+        setMasseStock(next);
+        if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'masse'), next, { merge: true }).catch(() => {});
+      };
+
+      const saveDiskStock = (val) => {
+        const next = typeof val === 'function' ? val(diskStock) : val;
+        setDiskStock(next);
+        if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'disks'), next, { merge: true }).catch(() => {});
+      };
+
+      const handleLoginSuccess = (user, rememberMe) => {
+        setCurrentUser(user);
+        setActiveDept(defaultDeptForRole(user.role));
+        if (fb && fbUser) {
+          const sessRef = fb.doc(fb.db, 'artifacts', fb.appId, 'users', fbUser.uid, 'session', 'remember');
+          fb.setDoc(sessRef, { rememberMe: Boolean(rememberMe), user: rememberMe ? user : null, updatedAt: Date.now() }).catch(() => {});
+        }
+        notify(`Hoş geldiniz, ${user.fullName}!`);
+      };
+
+      const handleLogout = () => {
+        if (fb && fbUser) {
+          const sessRef = fb.doc(fb.db, 'artifacts', fb.appId, 'users', fbUser.uid, 'session', 'remember');
+          fb.setDoc(sessRef, { rememberMe: false, user: null, updatedAt: Date.now() }).catch(() => {});
+        }
+        setCurrentUser(null);
+      };
+
+      if (!sessionChecked) {
+        return <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center text-sm font-extrabold">☁️ Ortak Bulut Bağlantısı Kuruluyor...</div>;
+      }
+
+      if (!currentUser) {
+        return (
+          <>
+            {toast && <div className="fixed top-4 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-xl">✓ {toast}</div>}
+            <AuthScreen users={users} onSaveUser={saveUserToCloud} onLoginSuccess={handleLoginSuccess} notify={notify} cloudConnected={cloudConnected} />
+          </>
+        );
+      }
+
+      const role = currentUser.role;
+      const isFormen = role === 'FO';
+      const effectiveDept = role === 'Y' ? 'YONETIM' : isFormen ? activeDept : defaultDeptForRole(role);
+      const formenTabs = [
+        { id: 'HAMMADDE', label: '1. Hammadde (H)', short: 'Hammadde' },
+        { id: 'PRES', label: '2. Pres (Pr)', short: 'Pres' },
+        { id: 'SIRLAMA', label: '3. Sırlama (S)', short: 'Sırlama' },
+        { id: 'FIRIN', label: '4. Fırın (F)', short: 'Fırın' },
+        { id: 'PAKETLEME', label: '5. Paketleme (Pa)', short: 'Paketleme' }
+      ];
+
+      return (
+        <div className={`min-h-screen bg-slate-100 flex flex-col justify-between ${isFormen ? 'pb-20 md:pb-0' : ''}`}>
+          <div>
+            <header className="bg-slate-950 text-white px-3 sm:px-6 py-3 border-b border-slate-800">
+              <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-2xl bg-blue-600 flex items-center justify-center text-lg">🏭</div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-black text-sm sm:text-base">Seramik MES</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${ROLE_META[role]?.color}`}>{ROLE_META[role]?.label}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">☁️ Bulut</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">{currentUser.fullName} (@{currentUser.username})</p>
+                  </div>
+                </div>
+                {isFormen && (
+                  <div className="hidden md:flex items-center gap-1.5">
+                    {formenTabs.map(t => (
+                      <button key={t.id} type="button" onClick={() => setActiveDept(t.id)} className={`px-3 py-1.5 rounded-xl text-xs font-extrabold ${effectiveDept === t.id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>{t.label}</button>
+                    ))}
+                  </div>
+                )}
+                <button type="button" onClick={handleLogout} className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold">Çıkış Yap</button>
+              </div>
+            </header>
+
+            {effectiveDept === 'HAMMADDE' && <HammaddeSection currentUser={currentUser} logs={hammaddeLogs} setLogs={makeListSetter('hammaddeLogs', hammaddeLogs, setHammaddeLogs)} masseStock={masseStock} setMasseStock={saveMasseStock} prodLogs={presLogs} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
+            {effectiveDept === 'PRES' && <PresSection currentUser={currentUser} prodLogs={presLogs} setProdLogs={makeListSetter('presLogs', presLogs, setPresLogs)} diskLogs={diskLogs} setDiskLogs={makeListSetter('diskLogs', diskLogs, setDiskLogs)} diskStock={diskStock} setDiskStock={saveDiskStock} maintLogs={maintLogs} setMaintLogs={makeListSetter('maintLogs', maintLogs, setMaintLogs)} siloLogs={siloLogs} setSiloLogs={makeListSetter('siloLogs', siloLogs, setSiloLogs)} gasLogs={gasLogs} setGasLogs={makeListSetter('gasLogs', gasLogs, setGasLogs)} eduCourses={eduCourses} setEduCourses={makeListSetter('eduCourses', eduCourses, setEduCourses)} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
+            {effectiveDept === 'SIRLAMA' && <SirlamaSection currentUser={currentUser} logs={sirlamaLogs} setLogs={makeListSetter('sirlamaLogs', sirlamaLogs, setSirlamaLogs)} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
+            {effectiveDept === 'FIRIN' && <FirinSection currentUser={currentUser} logs={firinLogs} setLogs={makeListSetter('firinLogs', firinLogs, setFirinLogs)} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
+            {effectiveDept === 'PAKETLEME' && <PaketlemeSection currentUser={currentUser} logs={paketLogs} setLogs={makeListSetter('paketLogs', paketLogs, setPaketLogs)} openLightbox={(items) => setLightbox({ items, index: 0 })} askDelete={askDelete} notify={notify} />}
+            {effectiveDept === 'YONETIM' && <YonetimSummarySection hammaddeLogs={hammaddeLogs} masseStock={masseStock} presLogs={presLogs} sirlamaLogs={sirlamaLogs} firinLogs={firinLogs} paketLogs={paketLogs} />}
+          </div>
+
+          <footer className="text-center py-4 text-xs text-slate-400/70 select-none">Copyright © 2026 Eren Apaydın. All rights reserved.</footer>
+
+          {isFormen && (
+            <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950 border-t border-slate-800 px-1 py-1.5 grid grid-cols-5 gap-1">
+              {formenTabs.map(t => (
+                <button key={t.id} type="button" onClick={() => { setActiveDept(t.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className={`py-2 rounded-xl text-[10px] font-black truncate ${effectiveDept === t.id ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}`}>{t.short}</button>
+              ))}
+            </nav>
+          )}
+
+          {lightbox && (
+            <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
+              <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between"><span className="text-sm font-extrabold">{lightbox.items[lightbox.index]?.title}</span><button type="button" onClick={() => setLightbox(null)} className="px-3 py-1 rounded-xl bg-slate-800 text-xs font-bold">Kapat</button></div>
+                <img src={lightbox.items[lightbox.index]?.url} alt="" className="w-full max-h-[65vh] object-contain rounded-2xl bg-black" />
+                {lightbox.items[lightbox.index]?.caption && <p className="text-xs text-slate-300">{lightbox.items[lightbox.index].caption}</p>}
+              </div>
+            </div>
+          )}
+
+          {confirmBox && (
+            <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+                <p className="text-sm font-extrabold text-slate-900">{confirmBox.message}</p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setConfirmBox(null)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-extrabold">Vazgeç</button>
+                  <button type="button" onClick={() => { confirmBox.onConfirm(); setConfirmBox(null); }} className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold">Evet, Sil</button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {toast && <div className="fixed bottom-20 md:bottom-5 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-xl">✓ {toast}</div>}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
