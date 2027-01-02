@@ -3649,31 +3649,95 @@
         </div>
       );
     }
+    const getAutoShiftByHour = () => {
+      const h = new Date().getHours();
+      if (h < 8) return SHIFTS[0];
+      if (h < 16) return SHIFTS[1];
+      return SHIFTS[2];
+    };
+
+    const formatTimeHM = (ts) => {
+      if (!ts) return '';
+      const d = new Date(ts);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    const shiftShortCode = (s) => {
+      if (!s) return '';
+      if (s.startsWith('00')) return '00-08';
+      if (s.startsWith('08')) return '08-16';
+      if (s.startsWith('16')) return '16-24';
+      return s;
+    };
+
+    // Geçmiş kayıtları toplamadan yalnızca en son girilen vardiya sayımını döndürür
+    const getLatestLgvStockSnapshot = (lgvStockLogs = []) => {
+      const shiftRank = (s) => {
+        const idx = SHIFTS.indexOf(s);
+        return idx >= 0 ? idx : 0;
+      };
+      const sorted = [...lgvStockLogs].sort((a, b) => {
+        const dc = (b.date || '').localeCompare(a.date || '');
+        if (dc !== 0) return dc;
+        const aTime = Number(a.createdAt || a.updatedAt || 0);
+        const bTime = Number(b.createdAt || b.updatedAt || 0);
+        if (bTime !== aTime) return bTime - aTime;
+        return shiftRank(b.shift) - shiftRank(a.shift);
+      });
+
+      const latestHam = sorted.find(
+        r => r.hasHam === true || (!('hasHam' in r) && ((r.hamProducts && r.hamProducts.length > 0) || Number(r.totalHamM2) > 0))
+      );
+      const latestPismis = sorted.find(
+        r => r.hasPismis === true || (!('hasPismis' in r) && ((r.pismisProducts && r.pismisProducts.length > 0) || Number(r.totalPismisM2) > 0))
+      );
+
+      return {
+        hamM2: latestHam ? (Number(latestHam.totalHamM2) || 0) : 0,
+        hamBoxes: latestHam ? (Number(latestHam.totalBoxes) || 0) : 0,
+        hamProducts: latestHam?.hamProducts || [],
+        hamMeta: latestHam || null,
+        pismisM2: latestPismis ? (Number(latestPismis.totalPismisM2) || 0) : 0,
+        pismisSehpa: latestPismis ? (Number(latestPismis.totalSehpa) || 0) : 0,
+        pismisProducts: latestPismis?.pismisProducts || [],
+        pismisMeta: latestPismis || null
+      };
+    };
+
+    // =========================================================================
+    // 7. BÖLÜM: LGV (VARDİYALI ANLIK STOK KAYDI, SON VERİ GÖSTERİMİ & GEÇMİŞ ARŞİV)
+    // =========================================================================
     function LgvSection({ currentUser, stockLogs, setStockLogs, accidentLogs, setAccidentLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
       const [tab, setTab] = useState('STOK');
 
-      // Stok Giriş State'leri
+      // Vardiya Sonu Anlık Stok Giriş State'leri
       const [editStockId, setEditStockId] = useState(null);
       const [sDate, setSDate] = useState(todayISO());
-      const [sShift, setSShift] = useState(SHIFTS[1]);
+      const [sShift, setSShift] = useState(getAutoShiftByHour);
       const [hamRows, setHamRows] = useState([{ productName: '', boxCount: '' }]);
       const [pismisRows, setPismisRows] = useState([{ productName: '', sehpaCount: '', katCount: '' }]);
+
+      // Operatör & Formen Geçmiş Stok Arşivi Filtreleri
+      const [histSearch, setHistSearch] = useState('');
+      const [histStartDate, setHistStartDate] = useState('');
+      const [histEndDate, setHistEndDate] = useState('');
 
       // Kaza Raporu State'leri
       const [editAccId, setEditAccId] = useState(null);
       const [aDate, setADate] = useState(todayISO());
-      const [aShift, setAShift] = useState(SHIFTS[1]);
+      const [aShift, setAShift] = useState(getAutoShiftByHour);
       const [lgvCode, setLgvCode] = useState('');
       const [accDesc, setAccDesc] = useState('');
       const [accPhoto, setAccPhoto] = useState('');
       const [accPhotoCap, setAccPhotoCap] = useState('');
 
-      // Şef Analiz Tarih Filtresi
+      // Şef Analiz Tarih Filtresi (Bugün dahil son 7 gün, geçmiş vardiyaları görmek için)
       const [startDate, setStartDate] = useState(addDaysISO(-7));
-      const [endDate, setEndDate] = useState(addDaysISO(-1));
+      const [endDate, setEndDate] = useState(todayISO());
 
-      const snapshot = useMemo(() => computeLgvStockSnapshot(stockLogs), [stockLogs]);
+      // Önceki veriler toplanmadan yalnızca en son girilen sayım verisi
+      const snapshot = useMemo(() => getLatestLgvStockSnapshot(stockLogs), [stockLogs]);
 
       const liveHamTotalM2 = useMemo(
         () => hamRows.reduce((s, r) => s + (Number(r.boxCount) || 0) * 230, 0),
@@ -3700,6 +3764,8 @@
 
       const resetStockForm = () => {
         setEditStockId(null);
+        setSDate(todayISO());
+        setSShift(getAutoShiftByHour());
         setHamRows([{ productName: '', boxCount: '' }]);
         setPismisRows([{ productName: '', sehpaCount: '', katCount: '' }]);
       };
@@ -3711,12 +3777,12 @@
         setSShift(r.shift);
         setHamRows(
           r.hamProducts?.length
-            ? r.hamProducts.map(p => ({ productName: p.productName || '', boxCount: String(p.boxCount || '') }))
+            ? r.hamProducts.map(p => ({ productName: p.productName || '', boxCount: String(p.boxCount ?? '') }))
             : [{ productName: '', boxCount: '' }]
         );
         setPismisRows(
           r.pismisProducts?.length
-            ? r.pismisProducts.map(p => ({ productName: p.productName || '', sehpaCount: String(p.sehpaCount || ''), katCount: String(p.katCount || '') }))
+            ? r.pismisProducts.map(p => ({ productName: p.productName || '', sehpaCount: String(p.sehpaCount ?? ''), katCount: String(p.katCount ?? '') }))
             : [{ productName: '', sehpaCount: '', katCount: '' }]
         );
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3724,65 +3790,73 @@
 
       const handleSaveStock = (e) => {
         e.preventDefault();
+        // 0 girilse bile (örn. stok sıfırlandıysa) algılaması için boş string kontrolü
+        const hasHamInput = hamRows.some(r => (r.productName || '').trim() !== '' || String(r.boxCount ?? '').trim() !== '');
+        const hasPismisInput = pismisRows.some(
+          r => (r.productName || '').trim() !== '' || String(r.sehpaCount ?? '').trim() !== '' || String(r.katCount ?? '').trim() !== ''
+        );
+
+        if (!hasHamInput && !hasPismisInput) {
+          notify('Lütfen en az bir Ham Stok veya Pişmiş Stok verisi giriniz.');
+          return;
+        }
+
         const cleanedHam = hamRows
+          .filter(r => (r.productName || '').trim() !== '' || String(r.boxCount ?? '').trim() !== '')
           .map(r => {
             const boxCount = Number(r.boxCount) || 0;
             return {
-              productName: (r.productName || '').trim(),
+              productName: (r.productName || '').trim() || 'Belirtilmemiş Ürün',
               boxCount,
               m2: boxCount * 230
             };
-          })
-          .filter(r => r.productName || r.boxCount > 0);
+          });
 
         const cleanedPismis = pismisRows
+          .filter(r => (r.productName || '').trim() !== '' || String(r.sehpaCount ?? '').trim() !== '' || String(r.katCount ?? '').trim() !== '')
           .map(r => {
             const sehpaCount = Number(r.sehpaCount) || 0;
             const katCount = Number(r.katCount) || 0;
             const oneSehpaM2 = katCount * 8 * 0.72;
             return {
-              productName: (r.productName || '').trim(),
+              productName: (r.productName || '').trim() || 'Belirtilmemiş Ürün',
               sehpaCount,
               katCount,
               oneSehpaM2,
               m2: sehpaCount * oneSehpaM2
             };
-          })
-          .filter(r => r.productName || r.sehpaCount > 0 || r.katCount > 0);
-
-        if (cleanedHam.length === 0 && cleanedPismis.length === 0) {
-          notify('Lütfen en az bir Ham Stok veya Pişmiş Stok ürünü giriniz.');
-          return;
-        }
+          });
 
         const totalBoxes = cleanedHam.reduce((s, r) => s + r.boxCount, 0);
         const totalHamM2 = cleanedHam.reduce((s, r) => s + r.m2, 0);
         const totalSehpa = cleanedPismis.reduce((s, r) => s + r.sehpaCount, 0);
         const totalPismisM2 = cleanedPismis.reduce((s, r) => s + r.m2, 0);
         const existing = editStockId ? stockLogs.find(x => x.id === editStockId) : null;
+        const nowTs = Date.now();
 
         const rec = {
           id: editStockId || genId(),
           date: sDate,
           shift: sShift,
-          hasHam: cleanedHam.length > 0,
+          hasHam: hasHamInput,
           hamProducts: cleanedHam,
           totalBoxes,
           totalHamM2,
-          hasPismis: cleanedPismis.length > 0,
+          hasPismis: hasPismisInput,
           pismisProducts: cleanedPismis,
           totalSehpa,
           totalPismisM2,
+          createdAt: existing?.createdAt || existing?.updatedAt || nowTs,
           ...buildActorMeta(currentUser, existing),
-          updatedAt: Date.now()
+          updatedAt: nowTs
         };
 
         if (editStockId) {
           setStockLogs(prev => prev.map(x => (x.id === editStockId ? rec : x)));
-          notify('LGV stok kaydı güncellendi.');
+          notify('Vardiya stok sayım kaydı güncellendi.');
         } else {
           setStockLogs(prev => [rec, ...prev]);
-          notify('LGV Ham / Pişmiş stok verisi kaydedildi.');
+          notify('Vardiya sonu anlık stok kaydedildi ve aktif son sayım güncellendi.');
         }
         resetStockForm();
       };
@@ -3814,6 +3888,7 @@
           return;
         }
         const existing = editAccId ? accidentLogs.find(x => x.id === editAccId) : null;
+        const nowTs = Date.now();
         const rec = {
           id: editAccId || genId(),
           date: aDate,
@@ -3822,8 +3897,9 @@
           description: accDesc.trim(),
           photo: accPhoto,
           photoCaption: accPhotoCap.trim(),
+          createdAt: existing?.createdAt || existing?.updatedAt || nowTs,
           ...buildActorMeta(currentUser, existing),
-          updatedAt: Date.now()
+          updatedAt: nowTs
         };
         if (editAccId) {
           setAccidentLogs(prev => prev.map(x => (x.id === editAccId ? rec : x)));
@@ -3835,6 +3911,32 @@
         resetAccForm();
       };
 
+      // Operatör ekranı geçmiş vardiya kayıtları listesi (Tarih + Ürün/Hesap aramalı, yeniden eskiye)
+      const sortedHistoryLogs = useMemo(() => {
+        const shiftRank = (s) => Math.max(0, SHIFTS.indexOf(s));
+        return [...stockLogs]
+          .filter(r => {
+            if (histStartDate && r.date < histStartDate) return false;
+            if (histEndDate && r.date > histEndDate) return false;
+            if (histSearch.trim()) {
+              const q = histSearch.trim().toLowerCase();
+              const hamMatch = (r.hamProducts || []).some(p => (p.productName || '').toLowerCase().includes(q));
+              const pisMatch = (r.pismisProducts || []).some(p => (p.productName || '').toLowerCase().includes(q));
+              const accMatch = ((r.createdByAccount || '') + ' ' + (r.operator || '') + ' ' + (r.shift || '')).toLowerCase().includes(q);
+              return hamMatch || pisMatch || accMatch;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const dc = (b.date || '').localeCompare(a.date || '');
+            if (dc !== 0) return dc;
+            const bTime = Number(b.createdAt || b.updatedAt || 0);
+            const aTime = Number(a.createdAt || a.updatedAt || 0);
+            if (bTime !== aTime) return bTime - aTime;
+            return shiftRank(b.shift) - shiftRank(a.shift);
+          });
+      }, [stockLogs, histStartDate, histEndDate, histSearch]);
+
       const filteredStocks = useMemo(
         () => stockLogs.filter(r => r.date >= startDate && r.date <= endDate),
         [stockLogs, startDate, endDate]
@@ -3844,48 +3946,75 @@
         [accidentLogs, startDate, endDate]
       );
 
-      const lgvDailySeries = useMemo(() => {
-        const dayMap = {};
-        filteredStocks.forEach(r => {
-          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, label: isoToTR(r.date).slice(0, 5), hamM2: 0, pismisM2: 0 };
-          if (r.hasHam) dayMap[r.date].hamM2 = Number(r.totalHamM2) || 0;
-          if (r.hasPismis) dayMap[r.date].pismisM2 = Number(r.totalPismisM2) || 0;
+      // Şef Analiz: Vardiyaları birbirine TOPLAMADAN her vardiyanın kendi anlık stok sayımını kronolojik çizer
+      const lgvShiftSeries = useMemo(() => {
+        const shiftRank = (s) => Math.max(0, SHIFTS.indexOf(s));
+        const chronological = [...filteredStocks].sort((a, b) => {
+          const dc = (a.date || '').localeCompare(b.date || '');
+          if (dc !== 0) return dc;
+          const sr = shiftRank(a.shift) - shiftRank(b.shift);
+          if (sr !== 0) return sr;
+          return Number(a.createdAt || a.updatedAt || 0) - Number(b.createdAt || b.updatedAt || 0);
         });
-        return Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date));
+        let lastKnownHam = 0;
+        let lastKnownPismis = 0;
+        return chronological.map(r => {
+          if (r.hasHam) lastKnownHam = Number(r.totalHamM2) || 0;
+          if (r.hasPismis) lastKnownPismis = Number(r.totalPismisM2) || 0;
+          return {
+            date: r.date,
+            label: `${isoToTR(r.date).slice(0, 5)} ${shiftShortCode(r.shift)}`,
+            hamM2: r.hasHam ? (Number(r.totalHamM2) || 0) : lastKnownHam,
+            pismisM2: r.hasPismis ? (Number(r.totalPismisM2) || 0) : lastKnownPismis
+          };
+        });
       }, [filteredStocks]);
 
       return (
         <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
-          {/* ÜST CANLI LGV STOK ÖZET BANDI */}
+          {/* ÜST CANLI LGV SON SAYIM ÖZET BANDI (ÖNCEKİ VARDİYALAR TOPLANMAZ) */}
           <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white rounded-3xl p-4 sm:p-6 shadow-lg border border-teal-800/60 grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
             <div>
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-300">7. LGV STOK & KAZA YÖNETİMİ</div>
-              <h1 className="text-xl sm:text-2xl font-black mt-0.5">Güncel Ham & Pişmiş Stok</h1>
-              <p className="text-xs text-slate-300 mt-1">Girilen son stok sayımları Yönetim Kokpitine anlık yansır.</p>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                AKTİF SON SAYIM VERİSİ
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black mt-1.5">7. LGV Anlık Stok & Kaza</h1>
+              <p className="text-xs text-slate-300 mt-1">
+                Vardiyalık tüm girişler geçmiş veritabanına kaydedilir; üst özet ve Yönetim ekranında <strong>yalnızca en son girilen sayım</strong> gösterilir.
+              </p>
             </div>
             <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
-              <div className="text-[10px] font-extrabold uppercase text-amber-300">GÜNCEL HAM STOK (BOX × 230)</div>
+              <div className="text-[10px] font-extrabold uppercase text-amber-300">EN SON GİRİLEN HAM STOK (BOX × 230)</div>
               <div className="text-2xl font-black text-white mt-0.5">{formatNum(snapshot.hamM2, 0)} <span className="text-sm font-bold text-amber-300">m²</span></div>
-              <div className="text-[11px] text-slate-300">{formatNum(snapshot.hamBoxes, 0)} Box {snapshot.hamMeta ? `• ${isoToTR(snapshot.hamMeta.date)}` : ''}</div>
+              <div className="text-[11px] text-slate-300 mt-0.5">
+                {snapshot.hamMeta
+                  ? `${formatNum(snapshot.hamBoxes, 0)} Box • ${isoToTR(snapshot.hamMeta.date)} (${shiftShortCode(snapshot.hamMeta.shift)}) • @${snapshot.hamMeta.createdByAccount || snapshot.hamMeta.operator}`
+                  : 'Henüz ham stok sayımı girilmedi'}
+              </div>
             </div>
             <div className="p-3.5 rounded-2xl bg-white/10 border border-white/15">
-              <div className="text-[10px] font-extrabold uppercase text-teal-300">GÜNCEL PİŞMİŞ STOK (KAT × 8 × 0,72)</div>
+              <div className="text-[10px] font-extrabold uppercase text-teal-300">EN SON GİRİLEN PİŞMİŞ STOK (KAT × 8 × 0,72)</div>
               <div className="text-2xl font-black text-white mt-0.5">{formatNum(snapshot.pismisM2, 1)} <span className="text-sm font-bold text-teal-300">m²</span></div>
-              <div className="text-[11px] text-slate-300">{formatNum(snapshot.pismisSehpa, 0)} Sehpa {snapshot.pismisMeta ? `• ${isoToTR(snapshot.pismisMeta.date)}` : ''}</div>
+              <div className="text-[11px] text-slate-300 mt-0.5">
+                {snapshot.pismisMeta
+                  ? `${formatNum(snapshot.pismisSehpa, 0)} Sehpa • ${isoToTR(snapshot.pismisMeta.date)} (${shiftShortCode(snapshot.pismisMeta.shift)}) • @${snapshot.pismisMeta.createdByAccount || snapshot.pismisMeta.operator}`
+                  : 'Henüz pişmiş stok sayımı girilmedi'}
+              </div>
             </div>
           </div>
 
           {/* SEKMELER */}
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setTab('STOK')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'STOK' ? 'bg-teal-600 text-white shadow' : 'bg-white border border-slate-200'}`}>
-              📦 Ham & Pişmiş Stok Girişi
+              📦 Vardiya Sonu Stok Girişi & Geçmiş ({stockLogs.length})
             </button>
             <button type="button" onClick={() => setTab('KAZA')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'KAZA' ? 'bg-rose-600 text-white shadow' : 'bg-white border border-slate-200'}`}>
               🚨 LGV Kaza Raporu ({accidentLogs.length})
             </button>
             {isFormen && (
               <button type="button" onClick={() => setTab('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'ANALIZ' ? 'bg-slate-900 text-white shadow' : 'bg-white border border-slate-200'}`}>
-                📊 Şef Data & Analiz
+                📊 Şef Geçmiş Stok & Analiz
               </button>
             )}
           </div>
@@ -3894,9 +4023,14 @@
             <>
               <form onSubmit={handleSaveStock} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-                  <h2 className="text-base sm:text-lg font-extrabold">
-                    {editStockId ? '✏️ LGV Stok Kaydını Düzenle' : 'LGV Vardiya Ham Stok & Pişmiş Stok Girişi'}
-                  </h2>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-extrabold">
+                      {editStockId ? '✏️ Geçmiş Vardiya Stok Kaydını Düzenle' : 'LGV Vardiya Sonu Anlık Ham & Pişmiş Stok Girişi'}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Vardiya bitiminde sahadaki güncel sayımı giriniz. Önceki vardiyalar veritabanında saklanır ancak toplama katılmaz; en son girilen sayım aktif stok olur.
+                    </p>
+                  </div>
                   {editStockId && (
                     <button type="button" onClick={resetStockForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">
                       ✕ Düzenlemeyi İptal Et
@@ -3906,12 +4040,12 @@
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label>
+                    <label className="block text-[11px] font-extrabold text-slate-600 mb-1">VARDİYA TARİHİ</label>
                     <input type="date" value={sDate} onChange={(e) => setSDate(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required />
                   </div>
                   <div>
                     <label className="block text-[11px] font-extrabold text-slate-600 mb-1">VARDİYA</label>
-                    <select value={sShift} onChange={(e) => setSShift(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
+                    <select value={sShift} onChange={(e) => setSShift(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
                   </div>
                 </div>
 
@@ -3919,8 +4053,8 @@
                 <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-xs sm:text-sm font-black uppercase text-amber-950">1. HAM STOK GİRİŞİ (BOX × 230 = M²)</h3>
-                      <p className="text-[11px] text-amber-800 font-semibold">Toplam: <strong>{formatNum(liveHamBoxes, 0)} Box</strong> = <strong>{formatNum(liveHamTotalM2, 0)} m²</strong></p>
+                      <h3 className="text-xs sm:text-sm font-black uppercase text-amber-950">1. VARDİYA SONU ANLIK HAM STOK (BOX × 230 = M²)</h3>
+                      <p className="text-[11px] text-amber-800 font-semibold">Bu Sayım Toplamı: <strong>{formatNum(liveHamBoxes, 0)} Box</strong> = <strong>{formatNum(liveHamTotalM2, 0)} m²</strong></p>
                     </div>
                     <button type="button" onClick={() => setHamRows(prev => [...prev, { productName: '', boxCount: '' }])} className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm">
                       + Ürün Ekle
@@ -3943,7 +4077,7 @@
                             />
                           </div>
                           <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-extrabold text-slate-500 mb-1">BOX SAYISI</label>
+                            <label className="block text-[10px] font-extrabold text-slate-500 mb-1">MEVCUT BOX SAYISI</label>
                             <input
                               type="number"
                               inputMode="decimal"
@@ -3972,12 +4106,12 @@
                   </div>
                 </div>
 
-                {/* 2. KISIM: PİŞMİŞ STOK (SEHPA KAT SAYISI × 8 × 0,72 = 1 SEHPA M² -> TÜM SEHPALAR TOPLAMI) */}
+                {/* 2. KISIM: PİŞMİŞ STOK (SEHPA KAT SAYISI × 8 × 0,72 = 1 SEHPA M²) */}
                 <div className="p-4 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-xs sm:text-sm font-black uppercase text-teal-950">2. PİŞMİŞ STOK GİRİŞİ (KAT × 8 × 0,72 = 1 SEHPA M²)</h3>
-                      <p className="text-[11px] text-teal-800 font-semibold">Toplam: <strong>{formatNum(livePismisSehpa, 0)} Sehpa</strong> = <strong>{formatNum(livePismisTotalM2, 2)} m²</strong></p>
+                      <h3 className="text-xs sm:text-sm font-black uppercase text-teal-950">2. VARDİYA SONU ANLIK PİŞMİŞ STOK (KAT × 8 × 0,72 = 1 SEHPA M²)</h3>
+                      <p className="text-[11px] text-teal-800 font-semibold">Bu Sayım Toplamı: <strong>{formatNum(livePismisSehpa, 0)} Sehpa</strong> = <strong>{formatNum(livePismisTotalM2, 2)} m²</strong></p>
                     </div>
                     <button type="button" onClick={() => setPismisRows(prev => [...prev, { productName: '', sehpaCount: '', katCount: '' }])} className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm">
                       + Ürün Ekle
@@ -4003,7 +4137,7 @@
                             />
                           </div>
                           <div className="sm:col-span-2">
-                            <label className="block text-[10px] font-extrabold text-slate-500 mb-1">SEHPA SAYISI</label>
+                            <label className="block text-[10px] font-extrabold text-slate-500 mb-1">MEVCUT SEHPA</label>
                             <input
                               type="number"
                               inputMode="numeric"
@@ -4048,56 +4182,130 @@
                 <FormActionBar
                   isEditing={Boolean(editStockId)}
                   onCancel={resetStockForm}
-                  saveLabel="Ham & Pişmiş Stok Verisini Kaydet"
-                  editLabel="Stok Kaydını Güncelle"
+                  saveLabel="Vardiya Sonu Anlık Stok Verisini Kaydet"
+                  editLabel="Vardiya Stok Kaydını Güncelle"
                   colorClass="bg-teal-600 hover:bg-teal-700"
                 />
               </form>
 
-              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen LGV Ham & Pişmiş Stok Kayıtları (Düzenle / Sil)</h3>
-                {stockLogs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz LGV stok kaydı girilmemiş.</p> : stockLogs.map(r => (
-                  <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-lg bg-teal-600 text-white text-xs font-black">{isoToTR(r.date)} • {r.shift}</span>
-                        {r.hasHam && <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">Ham: {formatNum(r.totalHamM2, 0)} m² ({r.totalBoxes} Box)</span>}
-                        {r.hasPismis && <span className="px-2.5 py-0.5 rounded-lg bg-teal-100 text-teal-900 text-xs font-extrabold">Pişmiş: {formatNum(r.totalPismisM2, 2)} m² ({r.totalSehpa} Sehpa)</span>}
-                        <AccountBadge rec={r} />
-                      </div>
-                      {r.hamProducts?.length > 0 && (
-                        <div className="text-xs text-slate-700">
-                          <strong>Ham Ürünler:</strong> {r.hamProducts.map(p => `${p.productName || 'Ürün'} (${p.boxCount} Box = ${formatNum(p.m2, 0)} m²)`).join(' • ')}
-                        </div>
-                      )}
-                      {r.pismisProducts?.length > 0 && (
-                        <div className="text-xs text-slate-700">
-                          <strong>Pişmiş Ürünler:</strong> {r.pismisProducts.map(p => `${p.productName || 'Ürün'} (${p.sehpaCount} Sehpa × ${p.katCount} Kat = ${formatNum(p.m2, 2)} m²)`).join(' • ')}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => startEditStock(r)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold"
-                      >
-                        Düzenle
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => askDelete('Bu LGV stok kaydı silinsin mi?', () => {
-                          setStockLogs(prev => prev.filter(x => x.id !== r.id));
-                          if (editStockId === r.id) resetStockForm();
-                          notify('Stok kaydı silindi.');
-                        })}
-                        className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
-                      >
-                        Sil
-                      </button>
-                    </div>
+              {/* OPERATÖR & FORMEN GEÇMİŞ VARDİYA STOK ARŞİVİ */}
+              <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3.5">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                      🗂️ Geçmiş Vardiya Stok Sayım Arşivi ({sortedHistoryLogs.length} / {stockLogs.length} Kayıt)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Tüm vardiyalarda girilen stok verileri geçmiş kontrolü için burada saklanır. Yeşil etiketli kayıt şu an Yönetim ekranında gösterilen son sayımdır.
+                    </p>
                   </div>
-                ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Ürün veya @hesap ara..."
+                      value={histSearch}
+                      onChange={(e) => setHistSearch(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
+                    />
+                    <input
+                      type="date"
+                      value={histStartDate}
+                      onChange={(e) => setHistStartDate(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
+                      title="Başlangıç Tarihi"
+                    />
+                    <input
+                      type="date"
+                      value={histEndDate}
+                      onChange={(e) => setHistEndDate(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold"
+                      title="Bitiş Tarihi"
+                    />
+                    {(histSearch || histStartDate || histEndDate) && (
+                      <button
+                        type="button"
+                        onClick={() => { setHistSearch(''); setHistStartDate(''); setHistEndDate(''); }}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold"
+                      >
+                        Filtreyi Temizle
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {sortedHistoryLogs.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-4 text-center">Seçili kriterde LGV stok kaydı bulunamadı.</p>
+                ) : (
+                  sortedHistoryLogs.map(r => {
+                    const isLatestHam = snapshot.hamMeta?.id === r.id;
+                    const isLatestPismis = snapshot.pismisMeta?.id === r.id;
+                    const isActiveLatest = isLatestHam || isLatestPismis;
+                    const timeStr = formatTimeHM(r.createdAt || r.updatedAt);
+
+                    return (
+                      <div
+                        key={r.id}
+                        className={`p-3.5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isActiveLatest ? 'bg-emerald-50/60 border-emerald-400 shadow-sm' : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-teal-700 text-white text-xs font-black">
+                              {isoToTR(r.date)} • {r.shift}{timeStr ? ` (Saat ${timeStr})` : ''}
+                            </span>
+                            {isActiveLatest && (
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-black">
+                                🟢 SON GİRİLEN AKTİF SAYIM (YÖNETİMDE GÖSTERİLEN)
+                              </span>
+                            )}
+                            {r.hasHam && (
+                              <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">
+                                Ham: {formatNum(r.totalHamM2, 0)} m² ({r.totalBoxes} Box)
+                              </span>
+                            )}
+                            {r.hasPismis && (
+                              <span className="px-2.5 py-0.5 rounded-lg bg-teal-100 text-teal-900 text-xs font-extrabold">
+                                Pişmiş: {formatNum(r.totalPismisM2, 2)} m² ({r.totalSehpa} Sehpa)
+                              </span>
+                            )}
+                            <AccountBadge rec={r} />
+                          </div>
+                          {r.hamProducts?.length > 0 && (
+                            <div className="text-xs text-slate-700">
+                              <strong>Ham Ürünler:</strong> {r.hamProducts.map(p => `${p.productName || 'Ürün'} (${p.boxCount} Box = ${formatNum(p.m2, 0)} m²)`).join(' • ')}
+                            </div>
+                          )}
+                          {r.pismisProducts?.length > 0 && (
+                            <div className="text-xs text-slate-700">
+                              <strong>Pişmiş Ürünler:</strong> {r.pismisProducts.map(p => `${p.productName || 'Ürün'} (${p.sehpaCount} Sehpa × ${p.katCount} Kat = ${formatNum(p.m2, 2)} m²)`).join(' • ')}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => startEditStock(r)}
+                            className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold"
+                          >
+                            Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => askDelete('Bu LGV stok kaydı silinsin mi? (Silinirse bir önceki vardiya kaydı aktif son sayım olur)', () => {
+                              setStockLogs(prev => prev.filter(x => x.id !== r.id));
+                              if (editStockId === r.id) resetStockForm();
+                              notify('Stok kaydı silindi.');
+                            })}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </>
           )}
@@ -4209,26 +4417,48 @@
           {tab === 'ANALIZ' && isFormen && (
             <div className="space-y-4">
               <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">GÜNCEL HAM STOK</div><div className="text-2xl font-black text-amber-600">{formatNum(snapshot.hamM2, 0)} m² ({formatNum(snapshot.hamBoxes, 0)} Box)</div></div>
-                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">GÜNCEL PİŞMİŞ STOK</div><div className="text-2xl font-black text-teal-700">{formatNum(snapshot.pismisM2, 1)} m² ({formatNum(snapshot.pismisSehpa, 0)} Sehpa)</div></div>
-                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">DÖNEM LGV KAZASI</div><div className="text-2xl font-black text-rose-600">{filteredAccidents.length} Rapor</div></div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-amber-200">
+                  <div className="text-[10px] font-extrabold text-amber-700 uppercase">EN SON GİRİLEN HAM STOK</div>
+                  <div className="text-2xl font-black text-amber-600 mt-0.5">{formatNum(snapshot.hamM2, 0)} m²</div>
+                  <div className="text-[11px] font-semibold text-slate-500">{formatNum(snapshot.hamBoxes, 0)} Box {snapshot.hamMeta ? `• ${isoToTR(snapshot.hamMeta.date)} (${shiftShortCode(snapshot.hamMeta.shift)})` : ''}</div>
+                </div>
+                <div className="bg-white p-4 rounded-2xl border border-teal-200">
+                  <div className="text-[10px] font-extrabold text-teal-700 uppercase">EN SON GİRİLEN PİŞMİŞ STOK</div>
+                  <div className="text-2xl font-black text-teal-700 mt-0.5">{formatNum(snapshot.pismisM2, 1)} m²</div>
+                  <div className="text-[11px] font-semibold text-slate-500">{formatNum(snapshot.pismisSehpa, 0)} Sehpa {snapshot.pismisMeta ? `• ${isoToTR(snapshot.pismisMeta.date)} (${shiftShortCode(snapshot.pismisMeta.shift)})` : ''}</div>
+                </div>
+                <div className="bg-white p-4 rounded-2xl border">
+                  <div className="text-[10px] font-extrabold text-slate-500 uppercase">DÖNEM SAYIM KAYDI</div>
+                  <div className="text-2xl font-black text-slate-900 mt-0.5">{filteredStocks.length} Vardiya</div>
+                  <div className="text-[11px] font-semibold text-slate-500">Toplam Arşiv: {stockLogs.length} Kayıt</div>
+                </div>
+                <div className="bg-white p-4 rounded-2xl border">
+                  <div className="text-[10px] font-extrabold text-slate-500 uppercase">DÖNEM LGV KAZASI</div>
+                  <div className="text-2xl font-black text-rose-600 mt-0.5">{filteredAccidents.length} Rapor</div>
+                </div>
               </div>
 
               <InteractiveTrendChartCard
                 selectable
-                title="Günlük LGV Ham & Pişmiş Stok Sayım Trendi (m²)"
+                title="Vardiya Bazlı Geçmiş LGV Stok Seviyesi Değişimi (m²)"
+                subtitle="Vardiyalar birbirine toplanmaz; her nokta ilgili vardiya sonunda sayılan anlık stok miktarını gösterir"
                 series={[
                   { key: 'hamM2', label: 'Ham Stok (m²)', unit: 'm²', color: '#d97706', invertTrend: false },
                   { key: 'pismisM2', label: 'Pişmiş Stok (m²)', unit: 'm²', color: '#0d9488', invertTrend: false }
                 ]}
-                data={lgvDailySeries}
+                data={lgvShiftSeries}
               />
 
               <ChefAuditLogCard
-                title="LGV Ham & Pişmiş Stok Veri Girişi Yapan Hesaplar"
+                title="Geçmiş Vardiya LGV Ham & Pişmiş Stok Kayıtları (Veri Girişi Yapan Hesaplar)"
                 records={filteredStocks}
-                renderDetail={(r) => `Ham: ${formatNum(r.totalHamM2 || 0, 0)} m² (${r.totalBoxes || 0} Box) • Pişmiş: ${formatNum(r.totalPismisM2 || 0, 1)} m² (${r.totalSehpa || 0} Sehpa)`}
+                renderDetail={(r) => {
+                  const activeTag = (snapshot.hamMeta?.id === r.id || snapshot.pismisMeta?.id === r.id) ? '🟢 [AKTİF SON SAYIM] ' : '';
+                  const hamTxt = r.hasHam ? `Ham: ${formatNum(r.totalHamM2 || 0, 0)} m² (${r.totalBoxes || 0} Box — ${(r.hamProducts || []).map(p => `${p.productName}:${p.boxCount}`).join(', ')})` : 'Ham girilmedi';
+                  const pisTxt = r.hasPismis ? `Pişmiş: ${formatNum(r.totalPismisM2 || 0, 1)} m² (${r.totalSehpa || 0} Sehpa — ${(r.pismisProducts || []).map(p => `${p.productName}:${p.sehpaCount}×${p.katCount}`).join(', ')})` : 'Pişmiş girilmedi';
+                  return `${activeTag}${hamTxt} • ${pisTxt}`;
+                }}
                 onQuickEdit={startEditStock}
                 onQuickDelete={(r) => askDelete('Bu LGV stok kaydı silinsin mi?', () => { setStockLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
               />
@@ -4247,7 +4477,7 @@
     }
 
     // =========================================================================
-    // ÜST YÖNETİM ÖZET KOKPİTİ (5 CANLI ÜST GÖSTERGE + FIRIN 1/2 DOLULUK + SEÇMELİ GRAFİK)
+    // ÜST YÖNETİM ÖZET KOKPİTİ (LGV'DE YALNIZCA EN SON GİRİLEN VERİYİ GÖSTERİR)
     // =========================================================================
     function YonetimSummarySection({ hammaddeLogs, masseStock, presLogs, sirlamaLogs, firinLogs, firinRollerLogs = [], firinRollerStock = { baseCount: 0 }, karelemeLogs = [], paketLogs, lgvStockLogs = [], lgvAccidentLogs = [], openLightbox }) {
       const [startDate, setStartDate] = useState(addDaysISO(-7));
@@ -4262,7 +4492,9 @@
         const allPaketQuality = allPaketM2 > 0
           ? paketLogs.reduce((s, r) => s + (Number(r.totalM2) || 0) * (Number(r.weightedQuality) || 0), 0) / allPaketM2
           : 0;
-        const lgvSnap = computeLgvStockSnapshot(lgvStockLogs);
+
+        // ÖNEMLİ: Tarih filtresinden ve önceki vardiya kayıtlarından bağımsız olarak YALNIZCA EN SON GİRİLEN LGV SAYIM VERİSİ
+        const lgvSnap = getLatestLgvStockSnapshot(lgvStockLogs);
 
         const hF = hammaddeLogs.filter(r => r.date >= startDate && r.date <= endDate);
         const pF = presLogs.filter(r => r.date >= startDate && r.date <= endDate);
@@ -4353,12 +4585,22 @@
                 <div className="text-base sm:text-lg font-black text-emerald-400">%{formatNum(summary.allPaketQuality, 1)}</div>
               </div>
               <div className="bg-slate-900/90 border border-slate-700 rounded-2xl px-3.5 py-2.5">
-                <div className="text-[10px] text-slate-400 font-bold uppercase">HAM STOK M²</div>
+                <div className="text-[10px] text-slate-400 font-bold uppercase">HAM STOK (SON)</div>
                 <div className="text-base sm:text-lg font-black text-orange-300">{formatNum(summary.lgvSnap.hamM2, 0)} m²</div>
+                {summary.lgvSnap.hamMeta && (
+                  <div className="text-[9px] text-slate-400 font-semibold truncate">
+                    {isoToTR(summary.lgvSnap.hamMeta.date).slice(0, 5)} • {shiftShortCode(summary.lgvSnap.hamMeta.shift)}
+                  </div>
+                )}
               </div>
               <div className="bg-slate-900/90 border border-slate-700 rounded-2xl px-3.5 py-2.5 col-span-2 sm:col-span-1">
-                <div className="text-[10px] text-slate-400 font-bold uppercase">PİŞMİŞ STOK M²</div>
+                <div className="text-[10px] text-slate-400 font-bold uppercase">PİŞMİŞ STOK (SON)</div>
                 <div className="text-base sm:text-lg font-black text-teal-300">{formatNum(summary.lgvSnap.pismisM2, 0)} m²</div>
+                {summary.lgvSnap.pismisMeta && (
+                  <div className="text-[9px] text-slate-400 font-semibold truncate">
+                    {isoToTR(summary.lgvSnap.pismisMeta.date).slice(0, 5)} • {shiftShortCode(summary.lgvSnap.pismisMeta.shift)}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -4415,24 +4657,46 @@
             </div>
           </div>
 
+          {/* 7. LGV KARTI: ÖNCEKİ VERİLER DİKKATE ALINMADAN YALNIZCA EN SON GİRİLEN STOK GÖSTERİLİR */}
           <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-black uppercase text-teal-700">7. LGV Güncel Stoklar & Kaza Raporları</div>
+              <div>
+                <div className="text-xs font-black uppercase text-teal-700">7. LGV Anlık Son Sayım Stokları & Kaza Raporları</div>
+                <p className="text-[11px] text-slate-500 font-semibold">Önceki vardiya sayımları dikkate alınmaz; sahadan en son girilen güncel sayım verileri gösterilir.</p>
+              </div>
               <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">
                 Seçili Dönem LGV Kazası: {summary.accF.length} Adet
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
-                <div className="font-black text-amber-950 text-sm">Ham Stok: {formatNum(summary.lgvSnap.hamM2, 0)} m² ({summary.lgvSnap.hamBoxes} Box)</div>
-                <div className="text-slate-700 mt-1">
-                  {summary.lgvSnap.hamProducts.length === 0 ? 'Henüz ham stok ürün kaydı yok.' : summary.lgvSnap.hamProducts.map(p => `${p.productName} (${p.boxCount} Box = ${formatNum(p.m2, 0)} m²)`).join(' • ')}
+              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-black text-amber-950 text-sm">En Son Ham Stok: {formatNum(summary.lgvSnap.hamM2, 0)} m² ({summary.lgvSnap.hamBoxes} Box)</span>
+                  {summary.lgvSnap.hamMeta && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-200/70 text-amber-950 text-[10px] font-extrabold">
+                      Son Giriş: {isoToTR(summary.lgvSnap.hamMeta.date)} • {summary.lgvSnap.hamMeta.shift}
+                    </span>
+                  )}
+                </div>
+                <div className="text-slate-700">
+                  {summary.lgvSnap.hamProducts.length === 0
+                    ? 'Henüz ham stok sayım verisi girilmedi.'
+                    : summary.lgvSnap.hamProducts.map(p => `${p.productName} (${p.boxCount} Box = ${formatNum(p.m2, 0)} m²)`).join(' • ')}
                 </div>
               </div>
-              <div className="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200">
-                <div className="font-black text-teal-950 text-sm">Pişmiş Stok: {formatNum(summary.lgvSnap.pismisM2, 2)} m² ({summary.lgvSnap.pismisSehpa} Sehpa)</div>
-                <div className="text-slate-700 mt-1">
-                  {summary.lgvSnap.pismisProducts.length === 0 ? 'Henüz pişmiş stok ürün kaydı yok.' : summary.lgvSnap.pismisProducts.map(p => `${p.productName} (${p.sehpaCount} Sehpa × ${p.katCount} Kat = ${formatNum(p.m2, 1)} m²)`).join(' • ')}
+              <div className="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-black text-teal-950 text-sm">En Son Pişmiş Stok: {formatNum(summary.lgvSnap.pismisM2, 2)} m² ({summary.lgvSnap.pismisSehpa} Sehpa)</span>
+                  {summary.lgvSnap.pismisMeta && (
+                    <span className="px-2 py-0.5 rounded-md bg-teal-200/70 text-teal-950 text-[10px] font-extrabold">
+                      Son Giriş: {isoToTR(summary.lgvSnap.pismisMeta.date)} • {summary.lgvSnap.pismisMeta.shift}
+                    </span>
+                  )}
+                </div>
+                <div className="text-slate-700">
+                  {summary.lgvSnap.pismisProducts.length === 0
+                    ? 'Henüz pişmiş stok sayım verisi girilmedi.'
+                    : summary.lgvSnap.pismisProducts.map(p => `${p.productName} (${p.sehpaCount} Sehpa × ${p.katCount} Kat = ${formatNum(p.m2, 1)} m²)`).join(' • ')}
                 </div>
               </div>
             </div>
