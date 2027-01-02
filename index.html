@@ -1097,6 +1097,235 @@
     }
 
     // =========================================================================
+    // GİRİŞ, YENİ HESAP AÇMA VE ŞİFRE SIFIRLAMA EKRANI (AUTHSCREEN)
+    // =========================================================================
+    function AuthScreen({ users, onSaveUser, onLoginSuccess, notify, cloudConnected, authWarning }) {
+      const [mode, setMode] = useState('LOGIN');
+      const [username, setUsername] = useState('');
+      const [password, setPassword] = useState('');
+      const [fullName, setFullName] = useState('');
+      const [phone, setPhone] = useState('');
+      const [newPassword, setNewPassword] = useState('');
+      const [rememberMe, setRememberMe] = useState(true);
+      const [singleFChoice, setSingleFChoice] = useState('F');
+      const [errorMsg, setErrorMsg] = useState('');
+
+      const trimmedLower = username.trim().toLowerCase();
+      const isAmbiguousF = trimmedLower.startsWith('f') && !trimmedLower.startsWith('fo');
+      const detectedRole = detectRoleFromUsername(username, singleFChoice);
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const found = users.find(
+          x => x.username.toLowerCase() === username.trim().toLowerCase() && x.password === password
+        );
+        if (!found) return setErrorMsg('Kullanıcı adı veya şifre hatalı!');
+        onLoginSuccess(found, rememberMe);
+      };
+
+      const handleRegister = async (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const u = username.trim().toLowerCase();
+        if (u.length < 2) return setErrorMsg('Kullanıcı adı en az 2 karakter olmalıdır.');
+        if (!detectedRole) return setErrorMsg('Kullanıcı adı H, Pr, S, F, K, Pa, L, Fo veya Y ile başlamalıdır!');
+        if (users.some(x => x.username.toLowerCase() === u)) return setErrorMsg('Bu kullanıcı adı zaten kayıtlı.');
+        if (!phone.trim() || phone.replace(/\D/g, '').length < 7) return setErrorMsg('Geçerli bir telefon numarası giriniz.');
+        if (password.length < 4) return setErrorMsg('Şifre en az 4 karakter olmalıdır.');
+        const newUser = {
+          id: u,
+          username: u,
+          fullName: fullName.trim() || u,
+          phone: phone.trim(),
+          password,
+          role: detectedRole,
+          updatedAt: Date.now()
+        };
+        await onSaveUser(newUser);
+        notify(`Hesap açıldı! (${ROLE_META[detectedRole].label})`);
+        onLoginSuccess(newUser, rememberMe);
+      };
+
+      const handleForgot = async (e) => {
+        e.preventDefault();
+        setErrorMsg('');
+        const u = username.trim().toLowerCase();
+        const cleanPhone = phone.replace(/\D/g, '');
+        const found = users.find(
+          x => x.username.toLowerCase() === u && (x.phone || '').replace(/\D/g, '') === cleanPhone
+        );
+        if (!found) return setErrorMsg('Kullanıcı adı ve telefon numarası eşleşmedi!');
+        if (newPassword.length < 4) return setErrorMsg('Yeni şifre en az 4 karakter olmalıdır.');
+        await onSaveUser({ ...found, id: found.username.toLowerCase(), password: newPassword, updatedAt: Date.now() });
+        notify('Şifreniz güncellendi!');
+        setPassword(newPassword);
+        setMode('LOGIN');
+      };
+
+      return (
+        <div className="min-h-screen relative overflow-hidden bg-[#060b18] text-slate-900 flex flex-col justify-between p-3 sm:p-6">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute -top-32 -left-24 w-[28rem] h-[28rem] rounded-full bg-blue-600/20 blur-3xl" />
+            <div className="absolute top-1/3 -right-24 w-[30rem] h-[30rem] rounded-full bg-amber-500/15 blur-3xl" />
+            <div className="absolute -bottom-32 left-1/3 w-[26rem] h-[26rem] rounded-full bg-indigo-500/20 blur-3xl" />
+          </div>
+
+          {authWarning && (
+            <div className="relative z-20 max-w-5xl mx-auto w-full mb-3 p-3.5 rounded-2xl bg-amber-500/95 text-slate-950 text-xs font-extrabold shadow-lg">
+              ⚠️ {authWarning}
+            </div>
+          )}
+
+          <div className="relative z-10 flex-1 flex items-center justify-center py-4 sm:py-8">
+            <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+              <div className="hidden lg:flex lg:col-span-6 flex-col justify-between rounded-[2rem] bg-white/[0.04] backdrop-blur-xl border border-white/10 p-8 text-white shadow-2xl">
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <NGLogoBadge />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 text-[11px] font-extrabold tracking-wide">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span>CANLI TELEMETRİ</span>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    <h1 className="text-4xl font-black tracking-tight leading-tight">
+                      30 AĞUSTOS
+                      <span className="block text-amber-400">ÜRETİM TAKİP</span>
+                    </h1>
+                    <p className="text-sm text-slate-300/90 leading-relaxed">
+                      Hammadde, Pres, Sırlama, Fırın, Kareleme/Polisaj, Paketleme, LGV, Formen ve Yönetim katmanlarını tek bulutta birleştiren saha kontrol platformu.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    {[
+                      { code: 'H / Pr', title: 'Hammadde & Pres', desc: 'Masse stok, karo & bakım' },
+                      { code: 'S / F', title: 'Sırlama & Fırın', desc: 'Doluluk, rulo stok & gaz' },
+                      { code: 'K / Pa', title: 'Kar/Pol & Paket', desc: '8 hat, kalite & duruş' },
+                      { code: 'L', title: 'LGV Stok & Kaza', desc: 'Ham / Pişmiş stok & rapor' }
+                    ].map(item => (
+                      <div key={item.code} className="rounded-2xl bg-slate-900/60 border border-white/10 p-3.5">
+                        <div className="text-[11px] font-black text-amber-300">{item.code}</div>
+                        <div className="text-sm font-extrabold text-white mt-0.5">{item.title}</div>
+                        <div className="text-[11px] text-slate-400">{item.desc}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="pt-6 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
+                  <span>Ortak Bulut Senkronizasyonu</span>
+                  <span className="text-emerald-300 font-extrabold">7/24 Aktif • Mobil Uyumlu</span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 w-full max-w-md lg:max-w-none mx-auto bg-white/95 backdrop-blur-xl rounded-[2rem] shadow-2xl border border-white/70 overflow-hidden">
+                <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 px-5 sm:px-7 py-6 text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="lg:hidden shrink-0"><NGLogoBadge compact /></div>
+                      <div className="hidden lg:flex w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 items-center justify-center text-2xl shadow-lg shrink-0">🏭</div>
+                      <div className="min-w-0">
+                        <h1 className="text-base sm:text-xl font-black tracking-tight truncate">30 AĞUSTOS ÜRETİM TAKİP</h1>
+                        <p className="text-[11px] text-slate-300/80">9 Birimli Canlı Bulut Kontrol Sistemi</p>
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border shrink-0 ${cloudConnected ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40' : 'bg-amber-500/15 text-amber-300 border-amber-400/40'}`}>
+                      ☁️ {cloudConnected ? 'Bulut Aktif' : 'Bağlanıyor'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1.5 rounded-2xl mt-5 border border-white/10">
+                    {[
+                      { id: 'LOGIN', label: 'Giriş Yap' },
+                      { id: 'REGISTER', label: 'Yeni Hesap Aç' },
+                      { id: 'FORGOT', label: 'Şifremi Unuttum' }
+                    ].map(t => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => { setMode(t.id); setErrorMsg(''); }}
+                        className={`py-2.5 rounded-xl text-[11px] sm:text-xs font-extrabold transition-all ${
+                          mode === t.id ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-5 sm:p-7 space-y-4">
+                  {errorMsg && <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">⚠️ {errorMsg}</div>}
+
+                  {mode === 'LOGIN' && (
+                    <form onSubmit={handleLogin} className="space-y-4">
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">KULLANICI ADI</label>
+                        <input type="text" autoCapitalize="none" placeholder="Örn: fofatih, yeren" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-4 py-3 min-h-[48px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" required />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1.5">ŞİFRE</label>
+                        <input type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-3 min-h-[48px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/40" required />
+                      </div>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <label className="inline-flex items-center gap-2.5 cursor-pointer">
+                          <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="w-4 h-4 rounded text-blue-600" />
+                          <span className="text-xs font-bold text-slate-700">Beni Hatırla</span>
+                        </label>
+                        <button type="button" onClick={() => { setMode('FORGOT'); setErrorMsg(''); }} className="text-xs font-extrabold text-blue-600 hover:underline">Şifremi Unuttum?</button>
+                      </div>
+                      <button type="submit" className="w-full py-3.5 min-h-[50px] rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-sm shadow-lg transition">
+                        Sisteme Giriş Yap →
+                      </button>
+                    </form>
+                  )}
+
+                  {mode === 'REGISTER' && (
+                    <form onSubmit={handleRegister} className="space-y-3.5">
+                      <div>
+                        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">KULLANICI ADI</label>
+                        <input type="text" autoCapitalize="none" placeholder="Örn: hkemal, prahmet, sveli, fcan, kali, padem, lburak" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-bold" required />
+                        {detectedRole && (
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <span className="text-[11px] text-slate-500">Ekran:</span>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${ROLE_META[detectedRole].color}`}>{ROLE_META[detectedRole].label}</span>
+                          </div>
+                        )}
+                      </div>
+                      {isAmbiguousF && (
+                        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                          <span className="block text-[11px] font-extrabold text-amber-900">"F" Harfi İçin Görev Seçiniz:</span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button type="button" onClick={() => setSingleFChoice('F')} className={`py-2 rounded-xl text-xs font-extrabold border ${singleFChoice === 'F' ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-slate-700 border-slate-300'}`}>Fırın Operatörü</button>
+                            <button type="button" onClick={() => setSingleFChoice('FO')} className={`py-2 rounded-xl text-xs font-extrabold border ${singleFChoice === 'FO' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-700 border-slate-300'}`}>Formen / Şef</button>
+                          </div>
+                        </div>
+                      )}
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">İSİM SOYİSİM</label><input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">ŞİFRE BELİRLE</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-black text-sm shadow-lg">Hesabı Oluştur ve Başla</button>
+                    </form>
+                  )}
+
+                  {mode === 'FORGOT' && (
+                    <form onSubmit={handleForgot} className="space-y-3.5">
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">KULLANICI ADI</label><input type="text" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">TELEFON NUMARASI</label><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <div><label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">YENİ ŞİFRE</label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-4 py-2.5 min-h-[46px] rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold" required /></div>
+                      <button type="submit" className="w-full py-3.5 min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 text-white font-black text-sm shadow-lg">Şifremi Sıfırla</button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+          <footer className="relative z-10 text-center py-3 text-xs text-slate-400/60 select-none">Copyright © 2026 Eren Apaydın. All rights reserved.</footer>
+        </div>
+      );
+    }
+
+    // =========================================================================
     // 1. BÖLÜM: HAMMADDE (ÜNİTE + MAKİNE BAKIM + ELEKTRİK BAKIM ÇOKLU DURUŞLU)
     // =========================================================================
     function HammaddeSection({ currentUser, logs, setLogs, masseStock, setMasseStock, prodLogs, openLightbox, askDelete, notify }) {
@@ -3399,6 +3628,7 @@
       const [lgvAccidentLogs, setLgvAccidentLogs] = useState([]);
 
       const [toast, setToast] = useState('');
+      const [authWarning, setAuthWarning] = useState('');
       const [lightbox, setLightbox] = useState(null);
       const [confirmBox, setConfirmBox] = useState(null);
       const hydratedRef = useRef({});
@@ -3412,17 +3642,21 @@
       useEffect(() => {
         let unsubAuth = null;
         window.__FB_PROMISE__.then(async (sdk) => {
+          setFb(sdk);
           try {
             if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
               await sdk.signInWithCustomToken(sdk.auth, __initial_auth_token);
             } else {
               await sdk.signInAnonymously(sdk.auth);
             }
+            setAuthWarning('');
           } catch (e) {
             console.error('Kimlik doğrulama hatası:', e);
+            if (String(e?.code || e?.message || '').includes('permission-denied')) {
+              setAuthWarning('Firebase API Anahtarı 403 hatası veriyor: Google Cloud Console > Credentials > API Key ayarında "Identity Toolkit API" ve "Token Service API" izinlerini açın (veya API restrictions kısmını Don\'t restrict key yapın) ve Website restrictions içine https://erenapydn.github.io/* ekleyin.');
+            }
             setSessionChecked(true);
           }
-          setFb(sdk);
           unsubAuth = sdk.onAuthStateChanged(sdk.auth, (u) => {
             setFbUser(u);
             if (!u) setSessionChecked(true);
@@ -3678,7 +3912,7 @@
       if (!currentUser) {
         return (
           <>
-            <AuthScreen users={users} onSaveUser={saveUser} onLoginSuccess={handleLoginSuccess} notify={notify} cloudConnected={cloudConnected} />
+            <AuthScreen users={users} onSaveUser={saveUser} onLoginSuccess={handleLoginSuccess} notify={notify} cloudConnected={cloudConnected} authWarning={authWarning} />
             {toast && <div className="fixed bottom-5 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-xl">✓ {toast}</div>}
           </>
         );
