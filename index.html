@@ -173,7 +173,6 @@
     const defaultDeptForRole = (role) =>
       ({ H: 'HAMMADDE', PR: 'PRES', S: 'SIRLAMA', F: 'FIRIN', K: 'KARELEME', PA: 'PAKETLEME', L: 'LGV', Y: 'YONETIM' }[role] || 'PRES');
 
-    // Firestore 1 MB belge sınırına takılıp kaydın sunucu tarafından geri silinmesini önleyen kademeli sıkıştırma
     const compressImageFile = (file) => new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -216,7 +215,6 @@
       return new Blob([u8arr], { type: mime });
     };
 
-    // Firestore'un undefined / NaN içeren belgeleri reddedip silmesini önleyen temizleyici
     const sanitizeForFirestore = (val) => {
       if (val === undefined) return null;
       if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
@@ -244,7 +242,6 @@
       return arr.map(x => ({ ...x, pct: total > 0 ? Math.round((x.minutes / total) * 100) : 0 }));
     };
 
-    // Fırın 1 ve Fırın 2 Ayrı Doluluk Hesabı (Örn: 900 m²/saat -> 24×900 = 21.600 m², 1s duruşta 20.700 / 21.600 = %95,8)
     const calcKilnOccupancyStats = (kilnName, rangeLogs, allFirinLogs = []) => {
       const kRange = (rangeLogs || []).filter(r => r.kiln === kilnName);
       const actualM2 = kRange.reduce((s, r) => s + (Number(r.m2) || 0), 0);
@@ -293,7 +290,6 @@
       };
     };
 
-    // LGV Güncel Ham Stok (Box × 230) ve Pişmiş Stok (Sehpa × Kat × 8 × 0,72) Anlık Özeti
     const computeLgvStockSnapshot = (lgvStockLogs = []) => {
       const sorted = [...lgvStockLogs].sort((a, b) => {
         const dc = (b.date || '').localeCompare(a.date || '');
@@ -320,7 +316,6 @@
       return r.productName || '-';
     };
 
-    // Çoklu Duruş (+ Duruş Ekle) Yardımcıları: Her duruş kalemini ayrı ayrı toplar, fotoğrafları ve Pareto analizini ayrıştırır
     const emptyDownRow = () => ({ min: '', desc: '', photo: '', cap: '' });
 
     const packDowntimeRows = (rows = []) => {
@@ -530,7 +525,6 @@
             </div>
           </div>
 
-          {/* Üstüne Basarak Seçilebilir Grafik Butonları */}
           <div className="flex flex-wrap items-center gap-1.5">
             {series.map(s => {
               const isSelected = activeSeries.some(a => a.key === s.key);
@@ -679,9 +673,13 @@
       );
     }
 
-    // Eğitim Sayfası İçin Mobil Uyumlu Hem Fotoğraf Hem PDF/Word/Excel Dosya Seçici (Dosyalar Uygulamasında Kısıtlama Yapmaz)
+    // iPhone (iOS Safari) & Android Tam Uyumlu Eğitim Dosya / PDF / Sunum / Fotoğraf Seçici (25 MB'a Kadar)
     function EduStepMediaUploader({ step, onChangeStep, onUploadEduFile, notify }) {
       const [busy, setBusy] = useState(false);
+      const [uploadPct, setUploadPct] = useState(0);
+      const camInputRef = useRef(null);
+      const imgInputRef = useRef(null);
+      const docInputRef = useRef(null);
 
       const handleCameraOrImage = async (e) => {
         const f = e.target.files?.[0];
@@ -691,7 +689,7 @@
           const compressed = await compressImageFile(f);
           onChangeStep({ ...step, photo: compressed });
         } catch {
-          if (notify) notify('Görsel işlenemedi, lütfen Dosya Seç butonunu deneyin.');
+          if (notify) notify('Görsel işlenemedi, Dosya/PDF Seç butonuyla yükleyebilirsiniz.');
         } finally {
           setBusy(false);
           e.target.value = '';
@@ -702,23 +700,24 @@
         const f = e.target.files?.[0];
         if (!f) return;
         setBusy(true);
+        setUploadPct(0);
         try {
-          const isImg = (f.type || '').startsWith('image/') && !/\.pdf$/i.test(f.name || '');
-          if (isImg) {
+          const isPureImage = (f.type || '').startsWith('image/') && !/\.(pdf|ppt|pptx|doc|docx|xls|xlsx)$/i.test(f.name || '');
+          if (isPureImage && f.size < 4 * 1024 * 1024) {
             try {
               const compressed = await compressImageFile(f);
               onChangeStep({ ...step, photo: compressed });
               return;
             } catch {
-              // HEIC vb. canvas açamazsa dosya olarak yükle
+              // Canvas açamazsa (örn. iPhone HEIC veya belge) doğrudan dosya olarak yükle
             }
           }
-          if (f.size > 5 * 1024 * 1024) {
-            if (notify) notify('Dosya boyutu en fazla 5 MB olabilir.');
+          if (f.size > 25 * 1024 * 1024) {
+            if (notify) notify('Dosya boyutu en fazla 25 MB olabilir.');
             return;
           }
           if (onUploadEduFile) {
-            const meta = await onUploadEduFile(f);
+            const meta = await onUploadEduFile(f, (pct) => setUploadPct(pct));
             if (meta) {
               onChangeStep({
                 ...step,
@@ -728,35 +727,58 @@
                 fileType: meta.fileType,
                 fileSize: meta.fileSize
               });
-              if (notify) notify(`"${meta.fileName}" dosyası buluta yüklendi.`);
+              if (notify) notify(`"${meta.fileName}" başarıyla yüklendi!`);
             }
           }
         } catch (err) {
           console.error('Eğitim dosyası yükleme hatası:', err);
-          if (notify) notify('Dosya yüklenirken bir hata oluştu.');
+          if (notify) notify('Dosya yüklenirken bağlantı hatası oluştu.');
         } finally {
           setBusy(false);
+          setUploadPct(0);
           e.target.value = '';
         }
       };
 
       return (
         <div className="space-y-2.5">
+          {/* Gizli yerel inputlar: iPhone Safari'de accept olmadan tetiklendiğinde tüm PDF, Sunum, Word, Excel dosyaları aktif seçilir */}
+          <input ref={camInputRef} type="file" accept="image/*" capture="environment" onChange={handleCameraOrImage} className="hidden" />
+          <input ref={imgInputRef} type="file" accept="image/*" onChange={handleCameraOrImage} className="hidden" />
+          <input ref={docInputRef} type="file" onChange={handleAnyFile} className="hidden" />
+
           <div className="flex flex-wrap items-center gap-2">
-            <label className="relative inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer shadow-sm overflow-hidden">
-              <span>📷 {busy ? 'Yükleniyor...' : 'Kamerayla Çek'}</span>
-              <input type="file" accept="image/*" capture="environment" onChange={handleCameraOrImage} className="sr-only" />
-            </label>
-            <label className="relative inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-extrabold cursor-pointer shadow-sm overflow-hidden">
-              <span>🖼️ Fotoğraf Seç</span>
-              <input type="file" accept="image/*,.jpg,.jpeg,.png,.webp" onChange={handleCameraOrImage} className="sr-only" />
-            </label>
-            {/* accept kısıtlaması olmadan tüm PDF, Word, Excel ve belgelerin telefondan seçilebilmesini sağlar */}
-            <label className="relative inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm overflow-hidden">
-              <span>📎 Telefondan Dosya / PDF Seç</span>
-              <input type="file" onChange={handleAnyFile} className="sr-only" />
-            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => camInputRef.current && camInputRef.current.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-extrabold shadow-sm"
+            >
+              <span>📷 Kamerayla Çek</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => imgInputRef.current && imgInputRef.current.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 border border-slate-300 text-xs font-extrabold shadow-sm"
+            >
+              <span>🖼️ Fotoğraf Arşivi</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => docInputRef.current && docInputRef.current.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold shadow-sm"
+            >
+              <span>📎 {busy ? (uploadPct > 0 ? `Yükleniyor %${uploadPct}...` : 'İşleniyor...') : 'Telefondan Dosya / PDF / Sunum Seç'}</span>
+            </button>
           </div>
+
+          {busy && uploadPct > 0 && (
+            <div className="w-full bg-emerald-100 h-2 rounded-full overflow-hidden">
+              <div style={{ width: `${uploadPct}%` }} className="bg-emerald-600 h-full transition-all" />
+            </div>
+          )}
 
           {step.photo && (
             <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -768,7 +790,9 @@
 
           {step.fileId && (
             <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
-              <span className="font-extrabold text-emerald-900 truncate">📄 {step.fileName} ({formatNum((step.fileSize || 0) / 1024, 0)} KB)</span>
+              <span className="font-extrabold text-emerald-900 truncate">
+                📄 {step.fileName} ({step.fileSize > 1048576 ? `${formatNum(step.fileSize / 1048576, 1)} MB` : `${formatNum((step.fileSize || 0) / 1024, 0)} KB`})
+              </span>
               <button type="button" onClick={() => onChangeStep({ ...step, fileId: '', chunkCount: 0, fileName: '', fileType: '', fileSize: 0 })} className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-extrabold shrink-0">Dosyayı Kaldır</button>
             </div>
           )}
@@ -801,7 +825,6 @@
       );
     }
 
-    // Son 7 Gün ve Son 30 Gün bugünü dahil etmez; baktığımız günden bir önceki güne kadarki tamamlanmış günleri getirir
     function DateRangeFilterBar({ startDate, endDate, setStartDate, setEndDate, extraRight }) {
       const [preset, setPreset] = useState('7D');
       const applyPreset = (code) => {
@@ -3349,7 +3372,6 @@
       const [endDate, setEndDate] = useState(addDaysISO(-1));
 
       const summary = useMemo(() => {
-        // Üst Afişte Girilen Tüm Verilere Göre Canlı KPI Hesapları
         const currentStock = (Number(masseStock?.baseTon) || 0)
           + hammaddeLogs.reduce((s, r) => s + (Number(r.masseAddedTon) || 0), 0)
           - presLogs.reduce((s, r) => s + ((Number(r.m2) || 0) * 22) / 1000, 0);
@@ -3360,7 +3382,6 @@
           : 0;
         const lgvSnap = computeLgvStockSnapshot(lgvStockLogs);
 
-        // Seçili Tarih Aralığı Filtreleri
         const hF = hammaddeLogs.filter(r => r.date >= startDate && r.date <= endDate);
         const pF = presLogs.filter(r => r.date >= startDate && r.date <= endDate);
         const sF = sirlamaLogs.filter(r => r.date >= startDate && r.date <= endDate);
@@ -3430,7 +3451,6 @@
 
       return (
         <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
-          {/* ÜST KOKPİT AFİŞİ: GİRİLEN TÜM VERİLERE GÖRE 5 TEMEL GÖSTERGE */}
           <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white rounded-3xl p-5 sm:p-6 border border-slate-800 shadow-xl flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div>
               <div className="text-[11px] font-extrabold uppercase tracking-widest text-amber-400">ÜST YÖNETİM KOKPİTİ • CANLI TREND</div>
@@ -3463,7 +3483,6 @@
 
           <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
 
-          {/* SEÇİLİ DÖNEM BÖLÜM KARTLARI */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2">
               <div className="text-xs font-black uppercase text-amber-600">1. Hammadde Özeti</div>
@@ -3485,7 +3504,6 @@
               <div className="text-sm font-bold text-rose-600">Toplam Duruş: {summary.sDown} dk</div>
             </div>
 
-            {/* 4. FIRIN ÖZETİ + FIRIN 1 VE FIRIN 2 AYRI DOLULUK ORANLARI + RULO STOK */}
             <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-2 md:col-span-2 lg:col-span-1">
               <div className="text-xs font-black uppercase text-orange-600">4. Fırın Özeti & Doluluk</div>
               <div className="flex items-baseline justify-between">
@@ -3515,7 +3533,6 @@
             </div>
           </div>
 
-          {/* 7. LGV HAM/PİŞMİŞ STOK VE KAZA ÖZET KARTI */}
           <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-black uppercase text-teal-700">7. LGV Güncel Stoklar & Kaza Raporları</div>
@@ -3553,7 +3570,6 @@
             )}
           </div>
 
-          {/* ÜSTÜNE BASARAK TEK TEK SEÇİLEBİLEN YÖNETİM GRAFİKLERİ */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <InteractiveTrendChartCard
               selectable
@@ -3653,7 +3669,7 @@
           } catch (e) {
             console.error('Kimlik doğrulama hatası:', e);
             if (String(e?.code || e?.message || '').includes('permission-denied')) {
-              setAuthWarning('Firebase API Anahtarı 403 hatası veriyor: Google Cloud Console > Credentials > API Key ayarında "Identity Toolkit API" ve "Token Service API" izinlerini açın (veya API restrictions kısmını Don\'t restrict key yapın) ve Website restrictions içine https://erenapydn.github.io/* ekleyin.');
+              setAuthWarning('Firebase API Anahtarı 403 hatası veriyor: Google Cloud Console > Credentials > API Key ayarında Identity Toolkit API ve Token Service API izinlerini kontrol edin.');
             }
             setSessionChecked(true);
           }
@@ -3679,7 +3695,6 @@
               if (list.length === 0 && seed && !hydratedRef.current[colName]) {
                 seed.forEach(item => fb.setDoc(fb.doc(pub(colName), item.id || item.username), sanitizeForFirestore(item), { merge: true }).catch(() => {}));
               } else {
-                // Telefondan gönderimi devam eden (in-flight) yeni kayıtların anlık gecikmeyle ezilmesini önle
                 const prevLocal = latestListsRef.current[colName] || [];
                 const serverIds = new Set(list.map(x => String(x.id)));
                 prevLocal.forEach(localItem => {
@@ -3759,7 +3774,6 @@
         if (fb && fbUser) await fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'users'), key), clean, { merge: true }).catch((e) => console.error(e));
       };
 
-      // ATOMİK KAYIT YÖNETİCİSİ: Sadece yeni/değişen TEK kaydı yazar; başka telefonların girdiği verileri asla ezmez veya silmez
       const makeListSetter = (colName, _unusedArr, localSetter) => (updater) => {
         const prevArr = latestListsRef.current[colName] || _unusedArr || [];
         const nextArr = typeof updater === 'function' ? updater(prevArr) : updater;
@@ -3774,7 +3788,6 @@
         const prevMap = new Map(prevArr.map(x => [String(x.id), x]));
         const nextMap = new Map(nextArr.map(x => [String(x.id), x]));
 
-        // 1) Yalnızca yeni eklenen veya güncellenen tekil belgeyi buluta gönder
         nextArr.forEach(item => {
           const idStr = String(item.id);
           const oldItem = prevMap.get(idStr);
@@ -3799,7 +3812,6 @@
           }
         });
 
-        // 2) Yalnızca kullanıcı açıkça Sil butonuna bastığında ilgili tek ID'yi sil
         if (nextArr.length < prevArr.length) {
           prevArr.forEach(oldItem => {
             const idStr = String(oldItem.id);
@@ -3831,8 +3843,8 @@
         if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'firinRollers'), next, { merge: true }).catch((e) => console.error(e));
       };
 
-      // Eğitim Sayfası PDF / Word / Excel / Görsel Dosyalarını Parçalı (Chunked) Olarak Buluta Yükleme (5 MB'a kadar)
-      const uploadEduFile = async (file) => {
+      // Eğitim Sayfası PDF / Sunum / Word / Excel Dosyalarını Paralel Parçalı Yükleme (25 MB'a Kadar, İlerleme Yüzdeli)
+      const uploadEduFile = async (file, onProgress) => {
         if (!fb || !fbUser) {
           notify('Bulut bağlantısı hazır değil.');
           return null;
@@ -3844,9 +3856,21 @@
         const chunksCol = fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'eduFileChunks');
         setPendingSyncCount(c => c + 1);
         try {
-          for (let i = 0; i < chunkCount; i++) {
-            const slice = dataUrl.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-            await fb.setDoc(fb.doc(chunksCol, `${fileId}_${i}`), { fileId, index: i, data: slice, updatedAt: Date.now() });
+          let completed = 0;
+          const BATCH = 4;
+          for (let start = 0; start < chunkCount; start += BATCH) {
+            const tasks = [];
+            for (let i = start; i < Math.min(chunkCount, start + BATCH); i++) {
+              const slice = dataUrl.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+              tasks.push(
+                fb.setDoc(fb.doc(chunksCol, `${fileId}_${i}`), { fileId, index: i, data: slice, updatedAt: Date.now() })
+                  .then(() => {
+                    completed += 1;
+                    if (onProgress) onProgress(Math.round((completed / chunkCount) * 100));
+                  })
+              );
+            }
+            await Promise.all(tasks);
           }
           return {
             fileId,
@@ -3860,34 +3884,44 @@
         }
       };
 
+      // iPhone Safari'nin async sekme engelleyicisine takılmadan PDF/Sunum/Belge açma & indirme
       const openEduFile = async (step) => {
         if (!fb || !fbUser || !step?.fileId) return;
-        notify('Dosya indiriliyor, lütfen bekleyin...');
+        const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+        const previewWin = isIOS ? window.open('', '_blank') : null;
+        if (previewWin) {
+          previewWin.document.write('<title>Dosya Hazırlanıyor...</title><body style="font-family:sans-serif;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><h3>📄 Eğitim dosyası buluttan indiriliyor, lütfen bekleyin...</h3></body>');
+        } else {
+          notify('Dosya indiriliyor, lütfen bekleyin...');
+        }
         try {
           const chunksCol = fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'eduFileChunks');
           const count = Number(step.chunkCount) || 1;
-          const parts = [];
-          for (let i = 0; i < count; i++) {
-            const snap = await fb.getDoc(fb.doc(chunksCol, `${step.fileId}_${i}`));
-            if (snap.exists()) parts.push(snap.data().data || '');
-          }
-          const fullDataUrl = parts.join('');
+          const indices = Array.from({ length: count }, (_, i) => i);
+          const snaps = await Promise.all(indices.map(i => fb.getDoc(fb.doc(chunksCol, `${step.fileId}_${i}`))));
+          const fullDataUrl = snaps.map(s => (s.exists() ? (s.data().data || '') : '')).join('');
           if (!fullDataUrl) {
+            if (previewWin) previewWin.close();
             notify('Dosya içeriği bulunamadı.');
             return;
           }
           const blob = dataURLToBlob(fullDataUrl);
           const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = step.fileName || 'egitim_belgesi';
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 15000);
+          if (previewWin) {
+            previewWin.location.href = url;
+          } else {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = step.fileName || 'egitim_belgesi';
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          }
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
         } catch (err) {
+          if (previewWin) previewWin.close();
           console.error('Eğitim dosyası açma hatası:', err);
           notify('Dosya açılırken hata oluştu.');
         }
@@ -4004,7 +4038,6 @@
             Copyright © 2026 Eren Apaydın. All rights reserved.
           </footer>
 
-          {/* MOBİL FORMEN ALT GEÇİŞ ÇUBUĞU (7 BÖLÜM) */}
           {isFormen && (
             <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950 border-t border-slate-800 px-1 py-1.5 grid grid-cols-7 gap-1">
               {formenTabs.map(t => (
@@ -4020,7 +4053,6 @@
             </nav>
           )}
 
-          {/* FOTOĞRAF LIGHTBOX MODALI */}
           {lightbox && (
             <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
               <div className="bg-slate-900 text-white rounded-3xl max-w-2xl w-full p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
@@ -4043,7 +4075,6 @@
             </div>
           )}
 
-          {/* ÖZEL SİLME ONAY KUTUSU */}
           {confirmBox && (
             <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
               <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl border border-slate-200">
@@ -4057,7 +4088,6 @@
             </div>
           )}
 
-          {/* BİLDİRİM TOAST */}
           {toast && (
             <div className="fixed bottom-20 md:bottom-5 right-4 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-extrabold shadow-xl">
               ✓ {toast}
