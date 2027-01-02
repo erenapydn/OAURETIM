@@ -318,6 +318,38 @@
       return r.productName || '-';
     };
 
+    // Kaydı Giren ve Son Düzenleyen Kullanıcı Hesabı Bilgisi Üretici
+    const buildActorMeta = (currentUser, existingRec = null) => {
+      const uname = (currentUser?.username || 'bilinmiyor').toLowerCase();
+      const fname = currentUser?.fullName || uname;
+      if (existingRec) {
+        return {
+          operator: existingRec.operator || fname,
+          operatorUsername: existingRec.operatorUsername || existingRec.createdByAccount || uname,
+          createdByAccount: existingRec.createdByAccount || existingRec.operatorUsername || uname,
+          createdByName: existingRec.createdByName || existingRec.operator || fname,
+          lastEditedByAccount: uname,
+          lastEditedByName: fname,
+          lastEditedAt: Date.now()
+        };
+      }
+      return {
+        operator: fname,
+        operatorUsername: uname,
+        createdByAccount: uname,
+        createdByName: fname,
+        lastEditedByAccount: '',
+        lastEditedByName: '',
+        lastEditedAt: 0
+      };
+    };
+
+    const getRecordAccountTag = (r) => {
+      const acc = r?.createdByAccount || r?.operatorUsername || '';
+      const name = r?.createdByName || r?.operator || 'Bilinmiyor';
+      return acc ? `@${acc} (${name})` : name;
+    };
+
     const emptyDownRow = () => ({ min: '', desc: '', photo: '', cap: '' });
 
     const packDowntimeRows = (rows = []) => {
@@ -930,6 +962,130 @@
         </div>
       );
     }
+
+    // Veri Giren ve Düzenleyen Hesap Rozeti
+    function AccountBadge({ rec }) {
+      if (!rec) return null;
+      const creatorAcc = rec.createdByAccount || rec.operatorUsername || '';
+      const creatorName = rec.createdByName || rec.operator || 'Bilinmiyor';
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <span className="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-800 font-extrabold">
+            👤 {creatorAcc ? `@${creatorAcc}` : creatorName}{creatorAcc && creatorName && creatorName !== creatorAcc ? ` (${creatorName})` : ''}
+          </span>
+          {rec.lastEditedByAccount && (
+            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-extrabold">
+              ✏️ Düzenleyen: @{rec.lastEditedByAccount}
+            </span>
+          )}
+        </span>
+      );
+    }
+
+    // Tüm Formlar İçin Standart Kaydet / Güncelle + İptal / Temizle Buton Çubuğu
+    function FormActionBar({ isEditing, onCancel, saveLabel = 'Kaydet', editLabel = 'Değişiklikleri Güncelle', colorClass = 'bg-blue-600 hover:bg-blue-700' }) {
+      return (
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full sm:w-auto px-5 py-3 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs sm:text-sm transition"
+          >
+            ✕ {isEditing ? 'Düzenlemeyi İptal Et' : 'İptal / Formu Temizle'}
+          </button>
+          <button
+            type="submit"
+            className={`w-full sm:w-auto px-6 py-3 min-h-[44px] rounded-xl text-white font-extrabold text-xs sm:text-sm shadow transition ${colorClass}`}
+          >
+            💾 {isEditing ? editLabel : saveLabel}
+          </button>
+        </div>
+      );
+    }
+
+    // Şef / Formen Analiz Sayfası — Hangi Hesabın Hangi Veriyi Girdiğini Gösteren Denetim Tablosu
+    function ChefAuditLogCard({ title = 'Girilen Kayıtlar & Veri Girişi Yapan Hesaplar', records = [], renderDetail, onQuickEdit, onQuickDelete }) {
+      const [accFilter, setAccFilter] = useState('ALL');
+
+      const accountOptions = useMemo(() => {
+        const set = new Set();
+        (records || []).forEach(r => {
+          const tag = getRecordAccountTag(r);
+          if (tag) set.add(tag);
+        });
+        return Array.from(set);
+      }, [records]);
+
+      const visibleRecords = useMemo(() => {
+        if (accFilter === 'ALL') return records || [];
+        return (records || []).filter(r => getRecordAccountTag(r) === accFilter);
+      }, [records, accFilter]);
+
+      return (
+        <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">👤 {title}</h3>
+              <p className="text-[11px] text-slate-500">Seçili tarih aralığında hangi kullanıcı hesabının hangi veriyi girdiğini ve düzenlediğini gösterir.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={accFilter}
+                onChange={(e) => setAccFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-extrabold bg-slate-50"
+              >
+                <option value="ALL">Tüm Hesaplar ({records.length})</option>
+                {accountOptions.map(acc => (
+                  <option key={acc} value={acc}>{acc}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {visibleRecords.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4 text-center">Seçili filtrede kayıt bulunmuyor.</p>
+          ) : (
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {visibleRecords.map(r => (
+                <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-slate-800">{isoToTR(r.date)}{r.shift ? ` • ${r.shift}` : ''}</span>
+                      <AccountBadge rec={r} />
+                    </div>
+                    <div className="text-slate-700 font-semibold">
+                      {renderDetail ? renderDetail(r) : '-'}
+                    </div>
+                  </div>
+                  {(onQuickEdit || onQuickDelete) && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onQuickEdit && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickEdit(r)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold"
+                        >
+                          Düzenle
+                        </button>
+                      )}
+                      {onQuickDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onQuickDelete(r)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold"
+                        >
+                          Sil
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
     function DowntimeBox({ title, theme = 'rose', rows = [], setRows }) {
       const styles = {
         blue:    { box: 'bg-blue-50/40 border-blue-200',       head: 'text-blue-800',    btn: 'bg-blue-600 hover:bg-blue-700' },
@@ -1351,18 +1507,23 @@
     }
 
     // =========================================================================
-    // 1. BÖLÜM: HAMMADDE (ÜNİTE + MAKİNE BAKIM + ELEKTRİK BAKIM ÇOKLU DURUŞLU)
+    // 1. BÖLÜM: HAMMADDE (DÜZENLE / İPTAL VE HESAP DENETİM LOGLU)
     // =========================================================================
     function HammaddeSection({ currentUser, logs, setLogs, masseStock, setMasseStock, prodLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
-      const [mode, setMode] = useState('ENTRY'); const [editId, setEditId] = useState(null);
-      const [date, setDate] = useState(todayISO()); const [shift, setShift] = useState(SHIFTS[1]); const [unit, setUnit] = useState(HAMMADDE_UNITS[0]);
-      const [slurryTon, setSlurryTon] = useState(''); const [silosText, setSilosText] = useState('');
+      const [mode, setMode] = useState('ENTRY');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [unit, setUnit] = useState(HAMMADDE_UNITS[0]);
+      const [slurryTon, setSlurryTon] = useState('');
+      const [silosText, setSilosText] = useState('');
       const [unitDownRows, setUnitDownRows] = useState([emptyDownRow()]);
       const [makDownRows, setMakDownRows] = useState([emptyDownRow()]);
       const [elkDownRows, setElkDownRows] = useState([emptyDownRow()]);
       const [stockCalibInput, setStockCalibInput] = useState('');
-      const [startDate, setStartDate] = useState(addDaysISO(-7)); const [endDate, setEndDate] = useState(addDaysISO(-1));
+      const [startDate, setStartDate] = useState(addDaysISO(-7));
+      const [endDate, setEndDate] = useState(addDaysISO(-1));
 
       const isMill = unit.startsWith('Değirmen');
       const parsedSilos = useMemo(() => parseSiloTokens(silosText), [silosText]);
@@ -1375,29 +1536,56 @@
       }, [logs, prodLogs, masseStock]);
 
       const resetForm = () => {
-        setEditId(null); setSlurryTon(''); setSilosText('');
+        setEditId(null);
+        setSlurryTon('');
+        setSilosText('');
         setUnitDownRows([emptyDownRow()]);
         setMakDownRows([emptyDownRow()]);
         setElkDownRows([emptyDownRow()]);
       };
 
+      const startEditRecord = (r) => {
+        setMode('ENTRY');
+        setEditId(r.id);
+        setDate(r.date);
+        setShift(r.shift);
+        setUnit(r.unit);
+        setSlurryTon(String(r.slurryTon || ''));
+        setSilosText(r.silosFilled || '');
+        setUnitDownRows(unpackDowntimeRows(r, 'downtimeItems', 'downtimeMin', 'downtimeReason', 'photo', 'photoCaption'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleSave = (e) => {
         e.preventDefault();
+        const existing = editId ? logs.find(x => x.id === editId) : null;
         const uPack = packDowntimeRows(unitDownRows);
         const mPack = packDowntimeRows(makDownRows);
         const ePack = packDowntimeRows(elkDownRows);
         const rec = {
-          id: editId || genId(), date, shift, unit,
+          id: editId || genId(),
+          date,
+          shift,
+          unit,
           slurryTon: isMill ? (Number(slurryTon) || 0) : 0,
-          silosFilled: isMill ? '' : parsedSilos.join(', '), siloCount: isMill ? 0 : parsedSilos.length,
+          silosFilled: isMill ? '' : parsedSilos.join(', '),
+          siloCount: isMill ? 0 : parsedSilos.length,
           masseAddedTon: autoMasseTon,
           downtimeItems: uPack.items, downtimeMin: uPack.totalMin, downtimeReason: uPack.summaryDesc, photo: uPack.firstPhoto, photoCaption: uPack.firstCap,
           makinaItems: mPack.items, makinaDownMin: mPack.totalMin, makinaDownDesc: mPack.summaryDesc, makinaPhoto: mPack.firstPhoto, makinaPhotoCap: mPack.firstCap,
           elektrikItems: ePack.items, elektrikDownMin: ePack.totalMin, elektrikDownDesc: ePack.summaryDesc, elektrikPhoto: ePack.firstPhoto, elektrikPhotoCap: ePack.firstCap,
-          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
         };
-        if (editId) { setLogs(prev => prev.map(x => x.id === editId ? rec : x)); notify('Hammadde kaydı güncellendi.'); }
-        else { setLogs(prev => [rec, ...prev]); notify(isMill ? 'Değirmen çamur kaydı eklendi.' : `Spray dolumu eklendi (+${autoMasseTon} Ton Masse).`); }
+        if (editId) {
+          setLogs(prev => prev.map(x => (x.id === editId ? rec : x)));
+          notify('Hammadde kaydı güncellendi.');
+        } else {
+          setLogs(prev => [rec, ...prev]);
+          notify(isMill ? 'Değirmen çamur kaydı eklendi.' : `Spray dolumu eklendi (+${autoMasseTon} Ton Masse).`);
+        }
         resetForm();
       };
 
@@ -1405,8 +1593,14 @@
         e.preventDefault();
         const targetTon = Number(stockCalibInput);
         if (Number.isNaN(targetTon) || targetTon < 0) return;
-        setMasseStock({ baseTon: targetTon - stockStats.added + stockStats.consumed, updatedBy: currentUser.username, updatedAt: Date.now() });
-        setStockCalibInput(''); notify(`Anlık Masse stoğu ${formatNum(targetTon)} Ton olarak ayarlandı.`);
+        setMasseStock({
+          baseTon: targetTon - stockStats.added + stockStats.consumed,
+          updatedBy: currentUser.username,
+          updatedByName: currentUser.fullName || currentUser.username,
+          updatedAt: Date.now()
+        });
+        setStockCalibInput('');
+        notify(`Anlık Masse stoğu ${formatNum(targetTon)} Ton olarak ayarlandı.`);
       };
 
       const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate), [logs, startDate, endDate]);
@@ -1442,12 +1636,16 @@
               <div className="flex flex-wrap gap-3 mt-2 text-xs text-slate-300">
                 <span>Silo Dolum: <strong className="text-emerald-300">+{formatNum(stockStats.added)}t</strong></span>
                 <span>Pres Tüketim: <strong className="text-rose-300">-{formatNum(stockStats.consumed)}t</strong></span>
+                {masseStock?.updatedBy && <span>Son Kalibrasyon: <strong className="text-amber-300">@{masseStock.updatedBy}</strong></span>}
               </div>
             </div>
             {isFormen && (
               <form onSubmit={handleCalibrate} className="flex flex-wrap items-center gap-2 bg-slate-900/80 p-3 rounded-2xl border border-slate-700">
                 <input type="number" inputMode="decimal" step="0.1" placeholder="Stok Ton Gir" value={stockCalibInput} onChange={(e) => setStockCalibInput(e.target.value)} className="w-36 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white" />
                 <button type="submit" className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Stoğu Güncelle</button>
+                {stockCalibInput !== '' && (
+                  <button type="button" onClick={() => setStockCalibInput('')} className="px-3 py-2 rounded-xl bg-slate-700 text-slate-200 font-extrabold text-xs">İptal</button>
+                )}
               </form>
             )}
           </div>
@@ -1462,7 +1660,10 @@
           {mode === 'ENTRY' ? (
             <>
               <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b pb-3"><h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Hammadde Kaydını Düzenle' : 'Hammadde Vardiya Veri Girişi'}</h2>{editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}</div>
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Hammadde Kaydını Düzenle' : 'Hammadde Vardiya Veri Girişi'}</h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required />
                   <select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
@@ -1487,11 +1688,12 @@
                   <DowntimeBox title="2. 🔧 MAKİNE BAKIM DURUŞU" theme="rose" rows={makDownRows} setRows={setMakDownRows} />
                   <DowntimeBox title="3. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                 </div>
-                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 {editId ? 'Güncelle' : 'Kaydet'}</button></div>
+                <FormActionBar isEditing={Boolean(editId)} onCancel={resetForm} saveLabel="Hammadde Verisini Kaydet" />
               </form>
+
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Hammadde Verileri</h3>
-                {logs.map(r => {
+                <h3 className="text-sm font-extrabold">Kaydedilen Hammadde Verileri (Düzenle / Sil)</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt girilmemiş.</p> : logs.map(r => {
                   const photos = [
                     ...extractPhotosFromDowntime(r, 'downtimeItems', 'photo', 'photoCaption', 'downtimeReason', `${r.unit} Ünite Duruşu`),
                     ...extractPhotosFromDowntime(r, 'makinaItems', 'makinaPhoto', 'makinaPhotoCap', 'makinaDownDesc', `${r.unit} Makine Bakım`),
@@ -1499,16 +1701,20 @@
                   ];
                   return (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-amber-500 text-white text-xs font-black">{r.unit}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span></div>
-                        <div className="text-sm font-extrabold mt-1">{r.unit.startsWith('Değirmen') ? `${formatNum(r.slurryTon)} Ton Çamur` : `+${formatNum(r.masseAddedTon)} Ton Masse (${r.silosFilled || r.siloCount + ' Silo'})`}</div>
-                        <div className="text-xs text-slate-600 mt-1">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-amber-500 text-white text-xs font-black">{r.unit}</span>
+                          <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="text-sm font-extrabold">{r.unit.startsWith('Değirmen') ? `${formatNum(r.slurryTon)} Ton Çamur` : `+${formatNum(r.masseAddedTon)} Ton Masse (${r.silosFilled || r.siloCount + ' Silo'})`}</div>
+                        <div className="text-xs text-slate-600">
                           Ünite: {r.downtimeMin || 0}dk {r.downtimeReason ? `(${r.downtimeReason})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1.5 shrink-0">
                         {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                        <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setUnit(r.unit); setSlurryTon(String(r.slurryTon || '')); setSilosText(r.silosFilled || ''); setUnitDownRows(unpackDowntimeRows(r, 'downtimeItems', 'downtimeMin', 'downtimeReason', 'photo', 'photoCaption')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => startEditRecord(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
                         <button type="button" onClick={() => askDelete('Hammadde kaydı silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                       </div>
                     </div>
@@ -1531,6 +1737,13 @@
                 <InteractiveTrendChartCard selectable title="Günlük Hammadde Duruş Trendi" series={[{ key: 'unitDown', label: 'Ünite Duruşu', unit: 'dk', color: '#d97706', invertTrend: true }, { key: 'makDown', label: 'Makine Bakım', unit: 'dk', color: '#e11d48', invertTrend: true }, { key: 'elkDown', label: 'Elektrik Bakım', unit: 'dk', color: '#4f46e5', invertTrend: true }]} data={stats.dailySeries} />
               </div>
               <ParetoCard title="Hammadde Duruş Sebepleri (Pareto)" titleColor="text-rose-700" barColor="bg-rose-600" items={stats.pareto} />
+              <ChefAuditLogCard
+                title="Hammadde Veri Girişi Yapan Hesaplar & Kayıt Denetimi"
+                records={filtered}
+                renderDetail={(r) => `${r.unit} • ${r.unit.startsWith('Değirmen') ? `${formatNum(r.slurryTon)} t Çamur` : `+${formatNum(r.masseAddedTon)} t Masse (${r.silosFilled || '-'})`} • Duruş: ${(Number(r.downtimeMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                onQuickEdit={startEditRecord}
+                onQuickDelete={(r) => askDelete('Hammadde kaydı silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
             </div>
           )}
         </div>
@@ -1538,59 +1751,336 @@
     }
 
     // =========================================================================
-    // 2. BÖLÜM: PRES (TÜM KATEGORİLERDE + DURUŞ EKLE DESTEKLİ)
+    // 2. BÖLÜM: PRES (TÜM ALT SEKMELERDE DÜZENLE / İPTAL VE HESAP LOGLU)
     // =========================================================================
     function PresSection({ currentUser, prodLogs, setProdLogs, diskLogs, setDiskLogs, diskStock, setDiskStock, maintLogs, setMaintLogs, siloLogs, setSiloLogs, gasLogs, setGasLogs, eduCourses, setEduCourses, onUploadEduFile, onOpenEduFile, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
-      const [tab, setTab] = useState('URETIM'); const [prodEditId, setProdEditId] = useState(null);
-      const [pDate, setPDate] = useState(todayISO()); const [pShift, setPShift] = useState(SHIFTS[1]); const [pPres, setPPres] = useState(PRES_LIST[0]);
+      const [tab, setTab] = useState('URETIM');
+
+      // 1. Üretim & Duruş State
+      const [prodEditId, setProdEditId] = useState(null);
+      const [pDate, setPDate] = useState(todayISO());
+      const [pShift, setPShift] = useState(SHIFTS[1]);
+      const [pPres, setPPres] = useState(PRES_LIST[0]);
       const [tileCount, setTileCount] = useState('');
       const [presDownRows, setPresDownRows] = useState([emptyDownRow()]);
       const [sirDownRows, setSirDownRows] = useState([emptyDownRow()]);
       const [makDownRows, setMakDownRows] = useState([emptyDownRow()]);
       const [elkDownRows, setElkDownRows] = useState([emptyDownRow()]);
-      const [dDate, setDDate] = useState(todayISO()); const [dPres, setDPres] = useState(PRES_LIST[0]); const [dType, setDType] = useState(DISK_TYPES[0]); const [dM2, setDM2] = useState('');
-      const [stockEdit, setStockEdit] = useState({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' });
-      const [mDate, setMDate] = useState(todayISO()); const [mPres, setMPres] = useState(PRES_LIST[0]); const [mChecks, setMChecks] = useState({}); const [mNote, setMNote] = useState('');
-      const [sDate, setSDate] = useState(todayISO()); const [sShift, setSShift] = useState(SHIFTS[1]); const [sPres, setSPres] = useState(PRES_LIST[0]); const [sBoxes, setSBoxes] = useState(Array(8).fill(''));
-      const [gDate, setGDate] = useState(todayISO()); const [gPres, setGPres] = useState(PRES_LIST[0]); const [gVal, setGVal] = useState('');
-      const [eduCreateOpen, setEduCreateOpen] = useState(false); const [eduTitle, setEduTitle] = useState(''); const [eduSteps, setEduSteps] = useState([]); const [eduSearch, setEduSearch] = useState(''); const [selectedCourse, setSelectedCourse] = useState(null);
-      const [aStart, setAStart] = useState(addDaysISO(-7)); const [aEnd, setAEnd] = useState(addDaysISO(-1)); const [aPresFilter, setAPresFilter] = useState('ALL'); const [aSubTab, setASubTab] = useState('URETIM');
 
-      const calcM2 = (Number(tileCount) || 0) * 0.72, calcMasse = (calcM2 * 22) / 1000;
+      // 2. Disk Değişim State
+      const [diskEditId, setDiskEditId] = useState(null);
+      const [dDate, setDDate] = useState(todayISO());
+      const [dPres, setDPres] = useState(PRES_LIST[0]);
+      const [dType, setDType] = useState(DISK_TYPES[0]);
+      const [dM2, setDM2] = useState('');
+      const [stockEdit, setStockEdit] = useState({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' });
+
+      // 3. Periyodik Bakım State
+      const [maintEditId, setMaintEditId] = useState(null);
+      const [mDate, setMDate] = useState(todayISO());
+      const [mPres, setMPres] = useState(PRES_LIST[0]);
+      const [mChecks, setMChecks] = useState({});
+      const [mNote, setMNote] = useState('');
+
+      // 4. Çalışan Silolar State
+      const [siloEditId, setSiloEditId] = useState(null);
+      const [sDate, setSDate] = useState(todayISO());
+      const [sShift, setSShift] = useState(SHIFTS[1]);
+      const [sPres, setSPres] = useState(PRES_LIST[0]);
+      const [sBoxes, setSBoxes] = useState(Array(8).fill(''));
+
+      // 5. Gaz Sayaç State
+      const [gasEditId, setGasEditId] = useState(null);
+      const [gDate, setGDate] = useState(todayISO());
+      const [gPres, setGPres] = useState(PRES_LIST[0]);
+      const [gVal, setGVal] = useState('');
+
+      // 6. Eğitim State
+      const [eduCreateOpen, setEduCreateOpen] = useState(false);
+      const [eduEditId, setEduEditId] = useState(null);
+      const [eduTitle, setEduTitle] = useState('');
+      const [eduSteps, setEduSteps] = useState([]);
+      const [eduSearch, setEduSearch] = useState('');
+      const [selectedCourse, setSelectedCourse] = useState(null);
+
+      // 7. Şef Analiz State
+      const [aStart, setAStart] = useState(addDaysISO(-7));
+      const [aEnd, setAEnd] = useState(addDaysISO(-1));
+      const [aPresFilter, setAPresFilter] = useState('ALL');
+      const [aSubTab, setASubTab] = useState('URETIM');
+
+      const calcM2 = (Number(tileCount) || 0) * 0.72;
+      const calcMasse = (calcM2 * 22) / 1000;
+
       const resetProd = () => {
-        setProdEditId(null); setTileCount('');
+        setProdEditId(null);
+        setTileCount('');
         setPresDownRows([emptyDownRow()]);
         setSirDownRows([emptyDownRow()]);
         setMakDownRows([emptyDownRow()]);
         setElkDownRows([emptyDownRow()]);
       };
+
+      const startEditProd = (r) => {
+        setTab('URETIM');
+        setProdEditId(r.id);
+        setPDate(r.date);
+        setPShift(r.shift);
+        setPPres(r.pres);
+        setTileCount(String(r.tileCount || ''));
+        setPresDownRows(unpackDowntimeRows(r, 'presItems', 'presDownMin', 'presDownDesc', 'presPhoto', 'presPhotoCap'));
+        setSirDownRows(unpackDowntimeRows(r, 'sirlamaItems', 'sirlamaDownMin', 'sirlamaDownDesc', 'sirlamaPhoto', 'sirlamaPhotoCap'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const saveProd = (e) => {
-        e.preventDefault(); const tiles = Number(tileCount) || 0, m2 = tiles * 0.72;
+        e.preventDefault();
+        const existing = prodEditId ? prodLogs.find(x => x.id === prodEditId) : null;
+        const tiles = Number(tileCount) || 0;
+        const m2 = tiles * 0.72;
         const pPack = packDowntimeRows(presDownRows);
         const sPack = packDowntimeRows(sirDownRows);
         const mPack = packDowntimeRows(makDownRows);
         const ePack = packDowntimeRows(elkDownRows);
         const rec = {
-          id: prodEditId || genId(), date: pDate, shift: pShift, pres: pPres, tileCount: tiles, m2, masseConsumedTon: (m2 * 22) / 1000,
+          id: prodEditId || genId(),
+          date: pDate,
+          shift: pShift,
+          pres: pPres,
+          tileCount: tiles,
+          m2,
+          masseConsumedTon: (m2 * 22) / 1000,
           presItems: pPack.items, presDownMin: pPack.totalMin, presDownDesc: pPack.summaryDesc, presPhoto: pPack.firstPhoto, presPhotoCap: pPack.firstCap,
           sirlamaItems: sPack.items, sirlamaDownMin: sPack.totalMin, sirlamaDownDesc: sPack.summaryDesc, sirlamaPhoto: sPack.firstPhoto, sirlamaPhotoCap: sPack.firstCap,
           makinaItems: mPack.items, makinaDownMin: mPack.totalMin, makinaDownDesc: mPack.summaryDesc, makinaPhoto: mPack.firstPhoto, makinaPhotoCap: mPack.firstCap,
           elektrikItems: ePack.items, elektrikDownMin: ePack.totalMin, elektrikDownDesc: ePack.summaryDesc, elektrikPhoto: ePack.firstPhoto, elektrikPhotoCap: ePack.firstCap,
-          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
         };
-        if (prodEditId) { setProdLogs(prev => prev.map(x => x.id === prodEditId ? rec : x)); notify('Pres kaydı güncellendi.'); }
-        else { setProdLogs(prev => [rec, ...prev]); notify('Pres üretimi kaydedildi.'); }
+        if (prodEditId) {
+          setProdLogs(prev => prev.map(x => (x.id === prodEditId ? rec : x)));
+          notify('Pres kaydı güncellendi.');
+        } else {
+          setProdLogs(prev => [rec, ...prev]);
+          notify('Pres üretimi kaydedildi.');
+        }
         resetProd();
       };
 
-      const saveDisk = (e) => { e.preventDefault(); setDiskLogs(prev => [{ id: genId(), date: dDate, pres: dPres, diskType: dType, m2AtChange: Number(dM2) || 0, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]); setDiskStock(prev => ({ ...prev, [dType]: Math.max(0, (Number(prev?.[dType]) || 0) - 1) })); setDM2(''); notify(`${dType} (-1 stok).`); };
-      const deleteDisk = (r) => askDelete('Disk kaydı silinsin ve +1 eklensin mi?', () => { setDiskLogs(prev => prev.filter(x => x.id !== r.id)); setDiskStock(prev => ({ ...prev, [r.diskType]: (Number(prev?.[r.diskType]) || 0) + 1 })); notify(`${r.diskType} (+1 stok).`); });
-      const saveStockBulk = (e) => { e.preventDefault(); setDiskStock(prev => { const next = { ...prev }; DISK_TYPES.forEach(t => { if (stockEdit[t] !== '' && stockEdit[t] !== undefined) next[t] = Math.max(0, Number(stockEdit[t]) || 0); }); return next; }); setStockEdit({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' }); notify('Disk stokları güncellendi.'); };
-      const saveMaint = (e) => { e.preventDefault(); setMaintLogs(prev => [{ id: genId(), date: mDate, pres: mPres, items: MAINT_ITEMS.filter(k => mChecks[k]), note: mNote.trim(), operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]); setMChecks({}); setMNote(''); notify('Bakım kaydedildi.'); };
-      const saveSilo = (e) => { e.preventDefault(); const cleaned = sBoxes.map(x => x.trim()).filter(Boolean); setSiloLogs(prev => [{ id: genId(), date: sDate, shift: sShift, pres: sPres, boxes: sBoxes.map(x => x.trim()), activeBoxes: cleaned, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]); setSBoxes(Array(8).fill('')); notify('Silolar kaydedildi.'); };
-      const saveGas = (e) => { e.preventDefault(); setGasLogs(prev => [{ id: genId(), date: gDate, pres: gPres, meterValue: Number(gVal) || 0, operator: currentUser.fullName || currentUser.username, updatedAt: Date.now() }, ...prev]); setGVal(''); notify('Gaz sayaç kaydedildi.'); };
-      const saveCourse = (e) => { e.preventDefault(); if (!eduTitle.trim()) return; setEduCourses(prev => [{ id: genId(), title: eduTitle.trim(), steps: eduSteps, createdBy: currentUser.fullName || currentUser.username, createdAt: Date.now() }, ...prev]); setEduTitle(''); setEduSteps([]); setEduCreateOpen(false); notify('Eğitim yayınlandı.'); };
+      const resetDisk = () => {
+        setDiskEditId(null);
+        setDM2('');
+      };
+
+      const startEditDisk = (r) => {
+        setTab('DISK');
+        setDiskEditId(r.id);
+        setDDate(r.date);
+        setDPres(r.pres);
+        setDType(r.diskType);
+        setDM2(String(r.m2AtChange || ''));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
+      const saveDisk = (e) => {
+        e.preventDefault();
+        const existing = diskEditId ? diskLogs.find(x => x.id === diskEditId) : null;
+        const rec = {
+          id: diskEditId || genId(),
+          date: dDate,
+          pres: dPres,
+          diskType: dType,
+          m2AtChange: Number(dM2) || 0,
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
+        };
+        if (diskEditId) {
+          setDiskLogs(prev => prev.map(x => (x.id === diskEditId ? rec : x)));
+          if (existing && existing.diskType !== dType) {
+            setDiskStock(prev => ({
+              ...prev,
+              [existing.diskType]: (Number(prev?.[existing.diskType]) || 0) + 1,
+              [dType]: Math.max(0, (Number(prev?.[dType]) || 0) - 1)
+            }));
+          }
+          notify('Disk değişim kaydı güncellendi.');
+        } else {
+          setDiskLogs(prev => [rec, ...prev]);
+          setDiskStock(prev => ({ ...prev, [dType]: Math.max(0, (Number(prev?.[dType]) || 0) - 1) }));
+          notify(`${dType} değişimi kaydedildi (-1 stok).`);
+        }
+        resetDisk();
+      };
+
+      const deleteDisk = (r) => askDelete('Disk kaydı silinsin ve stoğa +1 iade edilsin mi?', () => {
+        setDiskLogs(prev => prev.filter(x => x.id !== r.id));
+        setDiskStock(prev => ({ ...prev, [r.diskType]: (Number(prev?.[r.diskType]) || 0) + 1 }));
+        if (diskEditId === r.id) resetDisk();
+        notify(`${r.diskType} (+1 stok iade edildi).`);
+      });
+
+      const saveStockBulk = (e) => {
+        e.preventDefault();
+        setDiskStock(prev => {
+          const next = { ...prev };
+          DISK_TYPES.forEach(t => {
+            if (stockEdit[t] !== '' && stockEdit[t] !== undefined) next[t] = Math.max(0, Number(stockEdit[t]) || 0);
+          });
+          return next;
+        });
+        setStockEdit({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' });
+        notify('Disk stokları güncellendi.');
+      };
+
+      const resetMaint = () => {
+        setMaintEditId(null);
+        setMChecks({});
+        setMNote('');
+      };
+
+      const startEditMaint = (r) => {
+        setTab('BAKIM');
+        setMaintEditId(r.id);
+        setMDate(r.date);
+        setMPres(r.pres);
+        const map = {};
+        (r.items || []).forEach(it => { map[it] = true; });
+        setMChecks(map);
+        setMNote(r.note || '');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
+      const saveMaint = (e) => {
+        e.preventDefault();
+        const existing = maintEditId ? maintLogs.find(x => x.id === maintEditId) : null;
+        const rec = {
+          id: maintEditId || genId(),
+          date: mDate,
+          pres: mPres,
+          items: MAINT_ITEMS.filter(k => mChecks[k]),
+          note: mNote.trim(),
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
+        };
+        if (maintEditId) {
+          setMaintLogs(prev => prev.map(x => (x.id === maintEditId ? rec : x)));
+          notify('Periyodik bakım kaydı güncellendi.');
+        } else {
+          setMaintLogs(prev => [rec, ...prev]);
+          notify('Periyodik bakım kaydedildi.');
+        }
+        resetMaint();
+      };
+
+      const resetSilo = () => {
+        setSiloEditId(null);
+        setSBoxes(Array(8).fill(''));
+      };
+
+      const startEditSilo = (r) => {
+        setTab('SILO');
+        setSiloEditId(r.id);
+        setSDate(r.date);
+        setSShift(r.shift);
+        setSPres(r.pres);
+        const arr = Array(8).fill('');
+        (r.boxes || r.activeBoxes || []).slice(0, 8).forEach((v, i) => { arr[i] = v || ''; });
+        setSBoxes(arr);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
+      const saveSilo = (e) => {
+        e.preventDefault();
+        const existing = siloEditId ? siloLogs.find(x => x.id === siloEditId) : null;
+        const cleaned = sBoxes.map(x => x.trim()).filter(Boolean);
+        const rec = {
+          id: siloEditId || genId(),
+          date: sDate,
+          shift: sShift,
+          pres: sPres,
+          boxes: sBoxes.map(x => x.trim()),
+          activeBoxes: cleaned,
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
+        };
+        if (siloEditId) {
+          setSiloLogs(prev => prev.map(x => (x.id === siloEditId ? rec : x)));
+          notify('Çalışan silolar kaydı güncellendi.');
+        } else {
+          setSiloLogs(prev => [rec, ...prev]);
+          notify('Çalışan silolar kaydedildi.');
+        }
+        resetSilo();
+      };
+
+      const resetGas = () => {
+        setGasEditId(null);
+        setGVal('');
+      };
+
+      const startEditGas = (r) => {
+        setTab('GAZ');
+        setGasEditId(r.id);
+        setGDate(r.date);
+        setGPres(r.pres);
+        setGVal(String(r.meterValue || ''));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
+      const saveGas = (e) => {
+        e.preventDefault();
+        const existing = gasEditId ? gasLogs.find(x => x.id === gasEditId) : null;
+        const rec = {
+          id: gasEditId || genId(),
+          date: gDate,
+          pres: gPres,
+          meterValue: Number(gVal) || 0,
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
+        };
+        if (gasEditId) {
+          setGasLogs(prev => prev.map(x => (x.id === gasEditId ? rec : x)));
+          notify('Pres gaz sayaç kaydı güncellendi.');
+        } else {
+          setGasLogs(prev => [rec, ...prev]);
+          notify('Pres gaz sayaç kaydedildi.');
+        }
+        resetGas();
+      };
+
+      const resetEduForm = () => {
+        setEduEditId(null);
+        setEduTitle('');
+        setEduSteps([]);
+        setEduCreateOpen(false);
+      };
+
+      const saveCourse = (e) => {
+        e.preventDefault();
+        if (!eduTitle.trim()) return;
+        const existing = eduEditId ? eduCourses.find(x => x.id === eduEditId) : null;
+        const rec = {
+          id: eduEditId || genId(),
+          title: eduTitle.trim(),
+          steps: eduSteps,
+          createdBy: existing?.createdBy || currentUser.fullName || currentUser.username,
+          createdAt: existing?.createdAt || Date.now(),
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
+        };
+        if (eduEditId) {
+          setEduCourses(prev => prev.map(x => (x.id === eduEditId ? rec : x)));
+          if (selectedCourse?.id === eduEditId) setSelectedCourse(rec);
+          notify('Eğitim konusu güncellendi.');
+        } else {
+          setEduCourses(prev => [rec, ...prev]);
+          notify('Eğitim yayınlandı.');
+        }
+        resetEduForm();
+      };
 
       const filteredProd = useMemo(() => prodLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [prodLogs, aStart, aEnd, aPresFilter]);
       const filteredDisk = useMemo(() => diskLogs.filter(r => r.date >= aStart && r.date <= aEnd && (aPresFilter === 'ALL' || r.pres === aPresFilter)), [diskLogs, aStart, aEnd, aPresFilter]);
@@ -1638,7 +2128,10 @@
             {tab === 'URETIM' && (
               <>
                 <form onSubmit={saveProd} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                  <div className="flex items-center justify-between border-b pb-3"><h2 className="text-base sm:text-lg font-extrabold">{prodEditId ? '✏️ Pres Kaydını Düzenle' : 'Pres Vardiya Üretim & Duruş Girişi'}</h2>{prodEditId && <button type="button" onClick={resetProd} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}</div>
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <h2 className="text-base sm:text-lg font-extrabold">{prodEditId ? '✏️ Pres Kaydını Düzenle' : 'Pres Vardiya Üretim & Duruş Girişi'}</h2>
+                    {prodEditId && <button type="button" onClick={resetProd} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <input type="date" value={pDate} onChange={(e) => setPDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required />
                     <select value={pShift} onChange={(e) => setPShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
@@ -1655,12 +2148,12 @@
                     <DowntimeBox title="3. 🔧 MAKİNE BAKIM DURUŞU" theme="rose" rows={makDownRows} setRows={setMakDownRows} />
                     <DowntimeBox title="4. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                   </div>
-                  <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                  <FormActionBar isEditing={Boolean(prodEditId)} onCancel={resetProd} saveLabel="Pres Verisini Kaydet" />
                 </form>
 
                 <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                  <h3 className="text-sm font-extrabold">Kaydedilen Pres Üretim & Duruş Kayıtları</h3>
-                  {prodLogs.map(r => {
+                  <h3 className="text-sm font-extrabold">Kaydedilen Pres Üretim & Duruş Kayıtları (Düzenle / Sil)</h3>
+                  {prodLogs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt girilmemiş.</p> : prodLogs.map(r => {
                     const photos = [
                       ...extractPhotosFromDowntime(r, 'presItems', 'presPhoto', 'presPhotoCap', 'presDownDesc', `${r.pres} Pres Duruşu`),
                       ...extractPhotosFromDowntime(r, 'sirlamaItems', 'sirlamaPhoto', 'sirlamaPhotoCap', 'sirlamaDownDesc', `${r.pres} Sırlama Duruşu`),
@@ -1669,15 +2162,20 @@
                     ];
                     return (
                       <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-black">{r.pres}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-blue-700">{formatNum(r.m2)} m²</span></div>
-                          <div className="text-xs text-slate-600 mt-1">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap gap-2 items-center">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-black">{r.pres}</span>
+                            <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                            <span className="text-sm font-black text-blue-700">{formatNum(r.m2)} m²</span>
+                            <AccountBadge rec={r} />
+                          </div>
+                          <div className="text-xs text-slate-600">
                             Pres: {r.presDownMin || 0}dk {r.presDownDesc ? `(${r.presDownDesc})` : ''} • Sırlama: {r.sirlamaDownMin || 0}dk {r.sirlamaDownDesc ? `(${r.sirlamaDownDesc})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                           </div>
                         </div>
                         <div className="flex gap-1.5 shrink-0">
                           {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                          <button type="button" onClick={() => { setProdEditId(r.id); setPDate(r.date); setPShift(r.shift); setPPres(r.pres); setTileCount(String(r.tileCount || '')); setPresDownRows(unpackDowntimeRows(r, 'presItems', 'presDownMin', 'presDownDesc', 'presPhoto', 'presPhotoCap')); setSirDownRows(unpackDowntimeRows(r, 'sirlamaItems', 'sirlamaDownMin', 'sirlamaDownDesc', 'sirlamaPhoto', 'sirlamaPhotoCap')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                          <button type="button" onClick={() => startEditProd(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
                           <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setProdLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                         </div>
                       </div>
@@ -1699,46 +2197,138 @@
                       </div>
                     ))}
                   </div>
-                  {isFormen && <button type="button" onClick={saveStockBulk} className="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">Formen Disk Stoğunu Kaydet</button>}
+                  {isFormen && (
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={saveStockBulk} className="px-5 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-xs">💾 Formen Disk Stoğunu Kaydet</button>
+                      <button type="button" onClick={() => setStockEdit({ DT1: '', DT3: '', DL1: '', DL2: '', DL3: '', DL4: '' })} className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-xs">✕ İptal / Temizle</button>
+                    </div>
+                  )}
                 </div>
-                <form onSubmit={saveDisk} className="bg-white border rounded-3xl p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label><input type="date" value={dDate} onChange={(e) => setDDate(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm" /></div>
-                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">PRES</label><select value={dPres} onChange={(e) => setDPres(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
-                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DİSK TİPİ</label><select value={dType} onChange={(e) => setDType(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white">{DISK_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
-                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DEĞİŞİM M²</label><input type="number" inputMode="decimal" value={dM2} onChange={(e) => setDM2(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm font-bold" /></div>
-                  <button type="submit" className="sm:col-span-4 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">Disk Değişimini Kaydet (-1 Stok)</button>
+
+                <form onSubmit={saveDisk} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <h3 className="text-base font-extrabold">{diskEditId ? '✏️ Disk Değişim Kaydını Düzenle' : 'Disk Değişim Girişi'}</h3>
+                    {diskEditId && <button type="button" onClick={resetDisk} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                    <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label><input type="date" value={dDate} onChange={(e) => setDDate(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm" /></div>
+                    <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">PRES</label><select value={dPres} onChange={(e) => setDPres(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                    <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DİSK TİPİ</label><select value={dType} onChange={(e) => setDType(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm bg-white">{DISK_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
+                    <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">DEĞİŞİM M²</label><input type="number" inputMode="decimal" value={dM2} onChange={(e) => setDM2(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border text-sm font-bold" /></div>
+                  </div>
+                  <FormActionBar isEditing={Boolean(diskEditId)} onCancel={resetDisk} saveLabel="Disk Değişimini Kaydet (-1 Stok)" />
                 </form>
-                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">{diskLogs.map(r => (<div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex items-center justify-between text-xs font-bold"><span>{isoToTR(r.date)} • {r.pres} • <strong className="text-blue-700">{r.diskType}</strong> • {formatNum(r.m2AtChange)} m²</span><button type="button" onClick={() => deleteDisk(r)} className="px-3 py-1 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil (+1)</button></div>))}</div>
+
+                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">
+                  <h3 className="text-sm font-extrabold">Kaydedilen Disk Değişimleri (Düzenle / Sil)</h3>
+                  {diskLogs.length === 0 ? <p className="text-xs text-slate-400 py-3 text-center">Henüz disk değişim kaydı yok.</p> : diskLogs.map(r => (
+                    <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-bold">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{isoToTR(r.date)} • {r.pres} • <strong className="text-blue-700">{r.diskType}</strong> • {formatNum(r.m2AtChange)} m²</span>
+                        <AccountBadge rec={r} />
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" onClick={() => startEditDisk(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => deleteDisk(r)} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil (+1)</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
             {tab === 'BAKIM' && (
-              <form onSubmit={saveMaint} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
-                <h2 className="text-base font-extrabold">Periyodik Bakım Çizelgesi</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><DualDateFields isoDate={mDate} onChangeISO={setMDate} /><div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">PRES</label><select value={mPres} onChange={(e) => setMPres(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div></div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{MAINT_ITEMS.map(item => (<button key={item} type="button" onClick={() => setMChecks(prev => ({ ...prev, [item]: !prev[item] }))} className={`p-4 rounded-2xl border text-center space-y-2 ${mChecks[item] ? 'bg-blue-50 border-blue-500' : 'bg-white'}`}><div className="text-xs font-extrabold">{item}</div><div className="w-8 h-8 mx-auto rounded-xl border-2 flex items-center justify-center font-black text-blue-600">{mChecks[item] ? 'X' : ''}</div></button>))}</div>
-                <textarea rows={2} placeholder="Bakım notu..." value={mNote} onChange={(e) => setMNote(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm" />
-                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
-              </form>
+              <div className="space-y-4">
+                <form onSubmit={saveMaint} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <h2 className="text-base font-extrabold">{maintEditId ? '✏️ Periyodik Bakım Kaydını Düzenle' : 'Periyodik Bakım Çizelgesi'}</h2>
+                    {maintEditId && <button type="button" onClick={resetMaint} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><DualDateFields isoDate={mDate} onChangeISO={setMDate} /><div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">PRES</label><select value={mPres} onChange={(e) => setMPres(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div></div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{MAINT_ITEMS.map(item => (<button key={item} type="button" onClick={() => setMChecks(prev => ({ ...prev, [item]: !prev[item] }))} className={`p-4 rounded-2xl border text-center space-y-2 ${mChecks[item] ? 'bg-blue-50 border-blue-500' : 'bg-white'}`}><div className="text-xs font-extrabold">{item}</div><div className="w-8 h-8 mx-auto rounded-xl border-2 flex items-center justify-center font-black text-blue-600">{mChecks[item] ? 'X' : ''}</div></button>))}</div>
+                  <textarea rows={2} placeholder="Bakım notu..." value={mNote} onChange={(e) => setMNote(e.target.value)} className="w-full px-4 py-3 rounded-xl border text-sm" />
+                  <FormActionBar isEditing={Boolean(maintEditId)} onCancel={resetMaint} saveLabel="Periyodik Bakımı Kaydet" />
+                </form>
+
+                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">
+                  <h3 className="text-sm font-extrabold">Kaydedilen Periyodik Bakımlar (Düzenle / Sil)</h3>
+                  {maintLogs.length === 0 ? <p className="text-xs text-slate-400 py-3 text-center">Henüz periyodik bakım kaydı yok.</p> : maintLogs.map(r => (
+                    <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-black text-slate-900">{isoToTR(r.date)} • {r.pres}</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="font-semibold text-slate-700">{(r.items || []).join(', ') || 'İşaretli madde yok'}{r.note ? ` — Not: ${r.note}` : ''}</div>
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" onClick={() => startEditMaint(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Bakım kaydı silinsin mi?', () => { setMaintLogs(prev => prev.filter(x => x.id !== r.id)); if (maintEditId === r.id) resetMaint(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {tab === 'SILO' && (
-              <form onSubmit={saveSilo} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
-                <h2 className="text-base font-extrabold">Çalışan Silolar (8 Adet Kutu)</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><input type="date" value={sDate} onChange={(e) => setSDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm" /><select value={sShift} onChange={(e) => setSShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select><select value={sPres} onChange={(e) => setSPres(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{sBoxes.map((v, idx) => (<div key={idx}><label className="block text-[10px] font-extrabold text-slate-500 mb-1">{idx + 1}. SİLO</label><input type="text" placeholder={`S-${idx + 1}`} value={v} onChange={(e) => { const n = [...sBoxes]; n[idx] = e.target.value; setSBoxes(n); }} className="w-full px-3 py-2.5 rounded-xl border text-sm font-bold" /></div>))}</div>
-                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-blue-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
-              </form>
+              <div className="space-y-4">
+                <form onSubmit={saveSilo} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <h2 className="text-base font-extrabold">{siloEditId ? '✏️ Çalışan Silolar Kaydını Düzenle' : 'Çalışan Silolar (8 Adet Kutu)'}</h2>
+                    {siloEditId && <button type="button" onClick={resetSilo} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><input type="date" value={sDate} onChange={(e) => setSDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm" /><select value={sShift} onChange={(e) => setSShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select><select value={sPres} onChange={(e) => setSPres(e.target.value)} className="px-3.5 py-2.5 rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{sBoxes.map((v, idx) => (<div key={idx}><label className="block text-[10px] font-extrabold text-slate-500 mb-1">{idx + 1}. SİLO</label><input type="text" placeholder={`S-${idx + 1}`} value={v} onChange={(e) => { const n = [...sBoxes]; n[idx] = e.target.value; setSBoxes(n); }} className="w-full px-3 py-2.5 rounded-xl border text-sm font-bold" /></div>))}</div>
+                  <FormActionBar isEditing={Boolean(siloEditId)} onCancel={resetSilo} saveLabel="Çalışan Siloları Kaydet" />
+                </form>
+
+                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">
+                  <h3 className="text-sm font-extrabold">Kaydedilen Çalışan Silo Kayıtları (Düzenle / Sil)</h3>
+                  {siloLogs.length === 0 ? <p className="text-xs text-slate-400 py-3 text-center">Henüz çalışan silo kaydı yok.</p> : siloLogs.map(r => (
+                    <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-black text-slate-900">{isoToTR(r.date)} • {r.shift} • {r.pres}</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="font-semibold text-blue-800">Aktif Silolar: {(r.activeBoxes || []).join(', ') || '-'}</div>
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" onClick={() => startEditSilo(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Silo kaydı silinsin mi?', () => { setSiloLogs(prev => prev.filter(x => x.id !== r.id)); if (siloEditId === r.id) resetSilo(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
 
             {tab === 'GAZ' && (
               <div className="space-y-4">
                 <form onSubmit={saveGas} className="bg-white border rounded-3xl p-4 sm:p-6 space-y-4">
-                  <h2 className="text-base font-extrabold">Pres Günlük Gaz Sayaç Girişi</h2>
+                  <div className="flex items-center justify-between border-b pb-3">
+                    <h2 className="text-base font-extrabold">{gasEditId ? '✏️ Pres Gaz Sayaç Kaydını Düzenle' : 'Pres Günlük Gaz Sayaç Girişi'}</h2>
+                    {gasEditId && <button type="button" onClick={resetGas} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-3"><DualDateFields isoDate={gDate} onChangeISO={setGDate} /><div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">PRES</label><select value={gPres} onChange={(e) => setGPres(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border text-sm bg-white">{PRES_LIST.map(p => <option key={p}>{p}</option>)}</select></div><div><label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">GAZ SAYAÇ (M³)</label><input type="number" inputMode="decimal" step="0.1" value={gVal} onChange={(e) => setGVal(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border text-sm font-bold" required /></div></div>
-                  <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-orange-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                  <FormActionBar isEditing={Boolean(gasEditId)} onCancel={resetGas} saveLabel="Gaz Sayaç Kaydet" colorClass="bg-orange-600 hover:bg-orange-700" />
                 </form>
-                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">{gasLogs.map(r => (<div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex items-center justify-between text-xs font-bold"><span>{isoToTR(r.date)} • {r.pres} • <strong className="text-orange-700">{formatNum(r.meterValue)} m³</strong></span><button type="button" onClick={() => askDelete('Silinsin mi?', () => setGasLogs(prev => prev.filter(x => x.id !== r.id)))} className="px-3 py-1 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button></div>))}</div>
+                <div className="bg-white border rounded-3xl p-4 sm:p-6 space-y-2">
+                  <h3 className="text-sm font-extrabold">Kaydedilen Pres Gaz Sayaç Kayıtları (Düzenle / Sil)</h3>
+                  {gasLogs.length === 0 ? <p className="text-xs text-slate-400 py-3 text-center">Henüz gaz sayaç kaydı yok.</p> : gasLogs.map(r => (
+                    <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-bold">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{isoToTR(r.date)} • {r.pres} • <strong className="text-orange-700">{formatNum(r.meterValue)} m³</strong></span>
+                        <AccountBadge rec={r} />
+                      </div>
+                      <div className="flex gap-1.5 shrink-0">
+                        <button type="button" onClick={() => startEditGas(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Silinsin mi?', () => { setGasLogs(prev => prev.filter(x => x.id !== r.id)); if (gasEditId === r.id) resetGas(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -1753,18 +2343,25 @@
                     <button
                       type="button"
                       onClick={() => {
-                        setEduCreateOpen(!eduCreateOpen);
-                        if (!eduCreateOpen && eduSteps.length === 0) setEduSteps([{ photo: '', desc: '' }]);
+                        if (eduCreateOpen) {
+                          resetEduForm();
+                        } else {
+                          setEduCreateOpen(true);
+                          if (eduSteps.length === 0) setEduSteps([{ photo: '', desc: '' }]);
+                        }
                       }}
                       className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold"
                     >
-                      {eduCreateOpen ? 'Kapat' : '+ Eğitim Yarat'}
+                      {eduCreateOpen ? '✕ İptal / Kapat' : '+ Eğitim Yarat'}
                     </button>
                   )}
                 </div>
 
                 {isFormen && eduCreateOpen && (
                   <form onSubmit={saveCourse} className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-emerald-950 uppercase">{eduEditId ? '✏️ Eğitim Konusunu Düzenle' : 'Yeni Eğitim Konusu Oluştur'}</span>
+                    </div>
                     <input type="text" placeholder="Konu Başlığı (Örn: Pres Kalıp & Rulo Güvenlik Talimatı)..." value={eduTitle} onChange={(e) => setEduTitle(e.target.value)} className="w-full px-4 py-2.5 rounded-xl bg-white border text-sm font-bold" required />
                     {eduSteps.map((st, idx) => (
                       <div key={idx} className="p-3.5 rounded-xl bg-white border border-emerald-200 space-y-2">
@@ -1786,9 +2383,12 @@
                         />
                       </div>
                     ))}
-                    <div className="flex flex-wrap justify-between gap-2">
+                    <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
                       <button type="button" onClick={() => setEduSteps(prev => [...prev, { photo: '', desc: '' }])} className="px-3.5 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-extrabold">+ Yeni Adım / Dosya Ekle</button>
-                      <button type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">💾 Eğitimi Yayınla</button>
+                      <div className="flex gap-2">
+                        <button type="button" onClick={resetEduForm} className="px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-extrabold">✕ İptal</button>
+                        <button type="submit" className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow">💾 {eduEditId ? 'Eğitimi Güncelle' : 'Eğitimi Yayınla'}</button>
+                      </div>
                     </div>
                   </form>
                 )}
@@ -1797,23 +2397,41 @@
 
                 {selectedCourse ? (
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <button type="button" onClick={() => setSelectedCourse(null)} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-extrabold">← Listeye Dön</button>
                       {isFormen && (
-                        <button
-                          type="button"
-                          onClick={() => askDelete('Bu eğitim konusu silinsin mi?', () => {
-                            setEduCourses(prev => prev.filter(x => x.id !== selectedCourse.id));
-                            setSelectedCourse(null);
-                            notify('Eğitim silindi.');
-                          })}
-                          className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
-                        >
-                          Eğitimi Sil
-                        </button>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEduEditId(selectedCourse.id);
+                              setEduTitle(selectedCourse.title || '');
+                              setEduSteps(selectedCourse.steps?.length ? selectedCourse.steps.map(s => ({ ...s })) : [{ photo: '', desc: '' }]);
+                              setEduCreateOpen(true);
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold"
+                          >
+                            ✏️ Eğitimi Düzenle
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => askDelete('Bu eğitim konusu silinsin mi?', () => {
+                              setEduCourses(prev => prev.filter(x => x.id !== selectedCourse.id));
+                              setSelectedCourse(null);
+                              notify('Eğitim silindi.');
+                            })}
+                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
+                          >
+                            Eğitimi Sil
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <h3 className="text-lg font-black">{selectedCourse.title}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-lg font-black">{selectedCourse.title}</h3>
+                      <AccountBadge rec={selectedCourse} />
+                    </div>
                     {selectedCourse.steps?.map((st, i) => (
                       <div key={i} className="p-4 rounded-2xl bg-slate-50 border space-y-2.5">
                         <div className="text-xs font-black text-slate-500 uppercase">Adım {i + 1}</div>
@@ -1844,9 +2462,10 @@
                       <p className="text-xs text-slate-400 col-span-2 py-6 text-center">Henüz eğitim konusu eklenmemiş.</p>
                     ) : (
                       visibleCourses.map(c => (
-                        <button key={c.id} type="button" onClick={() => setSelectedCourse(c)} className="p-4 rounded-2xl bg-slate-50 hover:bg-blue-50/50 border text-left transition">
+                        <button key={c.id} type="button" onClick={() => setSelectedCourse(c)} className="p-4 rounded-2xl bg-slate-50 hover:bg-blue-50/50 border text-left transition space-y-1">
                           <div className="text-sm font-extrabold text-slate-900">{c.title}</div>
-                          <div className="text-xs text-slate-500 mt-0.5">{c.steps?.length || 0} Adım • {c.createdBy || 'Şef'}</div>
+                          <div className="text-xs text-slate-500">{c.steps?.length || 0} Adım • {c.createdBy || 'Şef'}</div>
+                          <AccountBadge rec={c} />
                         </button>
                       ))
                     )}
@@ -1879,12 +2498,51 @@
                       <ParetoCard title="Makine Bakım" titleColor="text-rose-700" barColor="bg-rose-600" items={analStats.kPareto} />
                       <ParetoCard title="Elektrik Bakım" titleColor="text-indigo-700" barColor="bg-indigo-600" items={analStats.ePareto} />
                     </div>
+                    <ChefAuditLogCard
+                      title="Pres Üretim & Duruş Veri Girişi Yapan Hesaplar"
+                      records={filteredProd}
+                      renderDetail={(r) => `${r.pres} • ${formatNum(r.tileCount, 0)} Karo (${formatNum(r.m2)} m²) • Duruş: ${(Number(r.presDownMin) || 0) + (Number(r.sirlamaDownMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                      onQuickEdit={startEditProd}
+                      onQuickDelete={(r) => askDelete('Kayıt silinsin mi?', () => { setProdLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+                    />
                   </>
                 )}
-                {aSubTab === 'DISK' && <div className="bg-white p-4 rounded-3xl border text-xs space-y-2">{filteredDisk.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • <strong>{r.diskType}</strong> • {formatNum(r.m2AtChange)} m²</div>)}</div>}
-                {aSubTab === 'BAKIM' && <div className="bg-white p-4 rounded-3xl border text-xs space-y-2">{filteredMaint.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • {(r.items || []).join(', ')}</div>)}</div>}
-                {aSubTab === 'SILO' && <div className="bg-white p-4 rounded-3xl border text-xs space-y-2">{filteredSilo.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.shift} • {r.pres} • {(r.activeBoxes || []).join(', ')}</div>)}</div>}
-                {aSubTab === 'GAZ' && <div className="bg-white p-4 rounded-3xl border text-xs space-y-2">{filteredGas.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50">{isoToTR(r.date)} • {r.pres} • <strong>{formatNum(r.meterValue)} m³</strong></div>)}</div>}
+                {aSubTab === 'DISK' && (
+                  <ChefAuditLogCard
+                    title="Disk Değişim Kayıtları & Veri Girişi Yapan Hesaplar"
+                    records={filteredDisk}
+                    renderDetail={(r) => `${r.pres} • Disk: ${r.diskType} • Değişim M²: ${formatNum(r.m2AtChange)} m²`}
+                    onQuickEdit={startEditDisk}
+                    onQuickDelete={deleteDisk}
+                  />
+                )}
+                {aSubTab === 'BAKIM' && (
+                  <ChefAuditLogCard
+                    title="Periyodik Bakım Kayıtları & Veri Girişi Yapan Hesaplar"
+                    records={filteredMaint}
+                    renderDetail={(r) => `${r.pres} • ${(r.items || []).join(', ') || '-'}${r.note ? ` (${r.note})` : ''}`}
+                    onQuickEdit={startEditMaint}
+                    onQuickDelete={(r) => askDelete('Bakım kaydı silinsin mi?', () => { setMaintLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+                  />
+                )}
+                {aSubTab === 'SILO' && (
+                  <ChefAuditLogCard
+                    title="Çalışan Silo Kayıtları & Veri Girişi Yapan Hesaplar"
+                    records={filteredSilo}
+                    renderDetail={(r) => `${r.pres} • Aktif Silolar: ${(r.activeBoxes || []).join(', ') || '-'}`}
+                    onQuickEdit={startEditSilo}
+                    onQuickDelete={(r) => askDelete('Silo kaydı silinsin mi?', () => { setSiloLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+                  />
+                )}
+                {aSubTab === 'GAZ' && (
+                  <ChefAuditLogCard
+                    title="Pres Gaz Sayaç Kayıtları & Veri Girişi Yapan Hesaplar"
+                    records={filteredGas}
+                    renderDetail={(r) => `${r.pres} • Gaz Sayaç: ${formatNum(r.meterValue)} m³`}
+                    onQuickEdit={startEditGas}
+                    onQuickDelete={(r) => askDelete('Gaz sayaç kaydı silinsin mi?', () => { setGasLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -1893,43 +2551,73 @@
     }
 
     // =========================================================================
-    // 3. BÖLÜM: SIRLAMA (+ ÜRÜN EKLE VE + DURUŞ EKLE DESTEKLİ)
+    // 3. BÖLÜM: SIRLAMA (DÜZENLE / İPTAL VE HESAP DENETİM LOGLU)
     // =========================================================================
     function SirlamaSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
-      const [mode, setMode] = useState('ENTRY'); const [editId, setEditId] = useState(null);
-      const [date, setDate] = useState(todayISO()); const [shift, setShift] = useState(SHIFTS[1]); const [line, setLine] = useState(SIRLAMA_LINES[0]);
+      const [mode, setMode] = useState('ENTRY');
+      const [editId, setEditId] = useState(null);
+      const [date, setDate] = useState(todayISO());
+      const [shift, setShift] = useState(SHIFTS[1]);
+      const [line, setLine] = useState(SIRLAMA_LINES[0]);
       const [products, setProducts] = useState([{ productName: '', m2: '' }]);
       const [sirDownRows, setSirDownRows] = useState([emptyDownRow()]);
       const [makDownRows, setMakDownRows] = useState([emptyDownRow()]);
       const [elkDownRows, setElkDownRows] = useState([emptyDownRow()]);
       const [selectedLines, setSelectedLines] = useState([...SIRLAMA_LINES]);
-      const [startDate, setStartDate] = useState(addDaysISO(-7)); const [endDate, setEndDate] = useState(addDaysISO(-1));
+      const [startDate, setStartDate] = useState(addDaysISO(-7));
+      const [endDate, setEndDate] = useState(addDaysISO(-1));
 
       const resetForm = () => {
-        setEditId(null); setProducts([{ productName: '', m2: '' }]);
+        setEditId(null);
+        setProducts([{ productName: '', m2: '' }]);
         setSirDownRows([emptyDownRow()]);
         setMakDownRows([emptyDownRow()]);
         setElkDownRows([emptyDownRow()]);
       };
 
+      const startEditRecord = (r) => {
+        setMode('ENTRY');
+        setEditId(r.id);
+        setDate(r.date);
+        setShift(r.shift);
+        setLine(r.line);
+        setProducts(r.products?.length ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') })) : [{ productName: r.productName || '', m2: String(r.m2 || '') }]);
+        setSirDownRows(unpackDowntimeRows(r, 'sirlamaItems', 'sirlamaDownMin', 'sirlamaDownDesc', 'sirlamaPhoto', 'sirlamaPhotoCap'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleSave = (e) => {
         e.preventDefault();
+        const existing = editId ? logs.find(x => x.id === editId) : null;
         const cleaned = products.map(p => ({ productName: (p.productName || '').trim(), m2: Number(p.m2) || 0 })).filter(p => p.productName || p.m2 > 0);
         const totalM2 = cleaned.reduce((s, p) => s + p.m2, 0);
         const sPack = packDowntimeRows(sirDownRows);
         const mPack = packDowntimeRows(makDownRows);
         const ePack = packDowntimeRows(elkDownRows);
         const rec = {
-          id: editId || genId(), date, shift, line,
-          products: cleaned, m2: totalM2, productName: cleaned.map(p => p.productName).filter(Boolean).join(', '),
+          id: editId || genId(),
+          date,
+          shift,
+          line,
+          products: cleaned,
+          m2: totalM2,
+          productName: cleaned.map(p => p.productName).filter(Boolean).join(', '),
           sirlamaItems: sPack.items, sirlamaDownMin: sPack.totalMin, sirlamaDownDesc: sPack.summaryDesc, sirlamaPhoto: sPack.firstPhoto, sirlamaPhotoCap: sPack.firstCap,
           makinaItems: mPack.items, makinaDownMin: mPack.totalMin, makinaDownDesc: mPack.summaryDesc, makinaPhoto: mPack.firstPhoto, makinaPhotoCap: mPack.firstCap,
           elektrikItems: ePack.items, elektrikDownMin: ePack.totalMin, elektrikDownDesc: ePack.summaryDesc, elektrikPhoto: ePack.firstPhoto, elektrikPhotoCap: ePack.firstCap,
-          operator: currentUser.fullName || currentUser.username, updatedAt: Date.now()
+          ...buildActorMeta(currentUser, existing),
+          updatedAt: Date.now()
         };
-        if (editId) { setLogs(prev => prev.map(x => x.id === editId ? rec : x)); notify('Sırlama kaydı güncellendi.'); }
-        else { setLogs(prev => [rec, ...prev]); notify('Sırlama kaydı eklendi.'); }
+        if (editId) {
+          setLogs(prev => prev.map(x => (x.id === editId ? rec : x)));
+          notify('Sırlama kaydı güncellendi.');
+        } else {
+          setLogs(prev => [rec, ...prev]);
+          notify('Sırlama kaydı eklendi.');
+        }
         resetForm();
       };
 
@@ -1960,7 +2648,10 @@
           {mode === 'ENTRY' ? (
             <>
               <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b pb-3"><h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Sırlama Kaydını Düzenle' : 'Sırlama Vardiya Veri Girişi'}</h2>{editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}</div>
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Sırlama Kaydını Düzenle' : 'Sırlama Vardiya Veri Girişi'}</h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required /><select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select><select value={line} onChange={(e) => setLine(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{SIRLAMA_LINES.map(l => <option key={l}>{l}</option>)}</select></div>
                 <MultiProductEditor lineLabel={line} theme="cyan" products={products} setProducts={setProducts} />
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -1968,11 +2659,12 @@
                   <DowntimeBox title="2. 🔧 MAKİNE BAKIM DURUŞU" theme="rose" rows={makDownRows} setRows={setMakDownRows} />
                   <DowntimeBox title="3. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                 </div>
-                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-cyan-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                <FormActionBar isEditing={Boolean(editId)} onCancel={resetForm} saveLabel="Sırlama Verisini Kaydet" colorClass="bg-cyan-600 hover:bg-cyan-700" />
               </form>
+
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Sırlama Verileri</h3>
-                {logs.map(r => {
+                <h3 className="text-sm font-extrabold">Kaydedilen Sırlama Verileri (Düzenle / Sil)</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt girilmemiş.</p> : logs.map(r => {
                   const photos = [
                     ...extractPhotosFromDowntime(r, 'sirlamaItems', 'sirlamaPhoto', 'sirlamaPhotoCap', 'sirlamaDownDesc', `${r.line} Sırlama Duruşu`),
                     ...extractPhotosFromDowntime(r, 'makinaItems', 'makinaPhoto', 'makinaPhotoCap', 'makinaDownDesc', `${r.line} Makine Bakım`),
@@ -1980,15 +2672,20 @@
                   ];
                   return (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-cyan-600 text-white text-xs font-black">{r.line}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-cyan-700">{formatNum(r.m2)} m²</span></div>
-                        <div className="text-xs text-slate-700 mt-1">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-cyan-600 text-white text-xs font-black">{r.line}</span>
+                          <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                          <span className="text-sm font-black text-cyan-700">{formatNum(r.m2)} m²</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="text-xs text-slate-700">
                           {formatProductsSummary(r)} • Sırlama: {r.sirlamaDownMin || 0}dk {r.sirlamaDownDesc ? `(${r.sirlamaDownDesc})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1.5 shrink-0">
                         {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                        <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setLine(r.line); setProducts(r.products?.length ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') })) : [{ productName: r.productName || '', m2: String(r.m2 || '') }]); setSirDownRows(unpackDowntimeRows(r, 'sirlamaItems', 'sirlamaDownMin', 'sirlamaDownDesc', 'sirlamaPhoto', 'sirlamaPhotoCap')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => startEditRecord(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
                         <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                       </div>
                     </div>
@@ -2015,6 +2712,13 @@
               </div>
               <SimpleBarChartCard title="Hat Bazlı Toplam Metrekare" unit="m²" colorClass="bg-cyan-600" data={stats.byLine.map(x => ({ label: x.line, value: x.m2 }))} />
               <ParetoCard title="Sırlama, Makine & Elektrik Duruş Paretosu" titleColor="text-rose-700" barColor="bg-rose-600" items={stats.pareto} />
+              <ChefAuditLogCard
+                title="Sırlama Veri Girişi Yapan Hesaplar & Kayıt Denetimi"
+                records={filtered}
+                renderDetail={(r) => `${r.line} • ${formatProductsSummary(r)} (${formatNum(r.m2)} m²) • Duruş: ${(Number(r.sirlamaDownMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                onQuickEdit={startEditRecord}
+                onQuickDelete={(r) => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
             </div>
           )}
         </div>
@@ -2034,11 +2738,11 @@
       const [makDownRows, setMakDownRows] = useState([emptyDownRow()]);
       const [elkDownRows, setElkDownRows] = useState([emptyDownRow()]);
 
+      const [gEditId, setGEditId] = useState(null);
       const [gDate, setGDate] = useState(todayISO());
       const [gKiln, setGKiln] = useState(FIRIN_LIST[0]);
       const [gVal, setGVal] = useState('');
 
-      // Fırın Rulo Stok & Değişim State'leri
       const [rEditId, setREditId] = useState(null);
       const [rDate, setRDate] = useState(todayISO());
       const [rShift, setRShift] = useState(SHIFTS[1]);
@@ -2051,7 +2755,6 @@
       const [startDate, setStartDate] = useState(addDaysISO(-7));
       const [endDate, setEndDate] = useState(addDaysISO(-1));
 
-      // Canlı Rulo Stok Hesabı (Formen Baz Stok - Operatörlerin Değiştirdiği Toplam Rulo Adedi)
       const rollerStats = useMemo(() => {
         const totalChanged = (rollerLogs || []).reduce((s, r) => s + (Number(r.changedCount) || 0), 0);
         const firin1Changed = (rollerLogs || []).filter(r => r.kiln === 'Fırın 1').reduce((s, r) => s + (Number(r.changedCount) || 0), 0);
@@ -2067,6 +2770,7 @@
         setRollerStock({
           baseCount: target + rollerStats.totalChanged,
           updatedBy: currentUser.fullName || currentUser.username,
+          updatedByAccount: currentUser.username,
           updatedAt: Date.now()
         });
         setRStockSetInput('');
@@ -2080,10 +2784,28 @@
         setRollerStock({
           baseCount: (Number(rollerStock?.baseCount) || 0) + addQty,
           updatedBy: currentUser.fullName || currentUser.username,
+          updatedByAccount: currentUser.username,
           updatedAt: Date.now()
         });
         setRStockAddInput('');
         notify(`Rulo stoğuna +${formatNum(addQty, 0)} adet eklendi.`);
+      };
+
+      const resetRollerForm = () => {
+        setREditId(null);
+        setRCount('');
+        setRNote('');
+      };
+
+      const startEditRoller = (r) => {
+        setTab('RULO');
+        setREditId(r.id);
+        setRDate(r.date);
+        setRShift(r.shift);
+        setRKiln(r.kiln);
+        setRCount(String(r.changedCount || ''));
+        setRNote(r.note || '');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       };
 
       const saveRollerChange = (e) => {
@@ -2094,6 +2816,7 @@
           return;
         }
         if (!setRollerLogs) return;
+        const existing = rEditId ? (rollerLogs || []).find(x => x.id === rEditId) : null;
         const rec = {
           id: rEditId || genId(),
           date: rDate,
@@ -2101,7 +2824,7 @@
           kiln: rKiln,
           changedCount: cnt,
           note: rNote.trim(),
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
         if (rEditId) {
@@ -2111,9 +2834,7 @@
           setRollerLogs(prev => [rec, ...prev]);
           notify(`${rKiln} için ${cnt} adet rulo stoktan otomatik düşüldü.`);
         }
-        setREditId(null);
-        setRCount('');
-        setRNote('');
+        resetRollerForm();
       };
 
       const resetForm = () => {
@@ -2123,6 +2844,24 @@
         setFDownRows([emptyDownRow()]);
         setMakDownRows([emptyDownRow()]);
         setElkDownRows([emptyDownRow()]);
+      };
+
+      const startEditEntry = (r) => {
+        setEditId(r.id);
+        setDate(r.date);
+        setShift(r.shift);
+        setKiln(r.kiln);
+        setMaxM2PerHour(String(r.maxM2PerHour || ''));
+        setProducts(
+          r.products?.length
+            ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') }))
+            : [{ productName: r.productName || '', m2: String(r.m2 || '') }]
+        );
+        setFDownRows(unpackDowntimeRows(r, 'kilnItems', 'kilnDownMin', 'kilnDownDesc', 'kilnPhoto', 'kilnPhotoCap'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        setTab((Number(r.m2) || 0) === 0 && ((r.kilnDownMin || 0) + (r.makinaDownMin || 0) + (r.elektrikDownMin || 0) > 0) ? 'DURUS' : 'URETIM');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       };
 
       const saveEntry = (e) => {
@@ -2162,7 +2901,7 @@
           elektrikDownDesc: isDownTab ? ePack.summaryDesc : (existing?.elektrikDownDesc || ''),
           elektrikPhoto: isDownTab ? ePack.firstPhoto : (existing?.elektrikPhoto || ''),
           elektrikPhotoCap: isDownTab ? ePack.firstCap : (existing?.elektrikPhotoCap || ''),
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
 
@@ -2176,19 +2915,39 @@
         resetForm();
       };
 
+      const resetGasForm = () => {
+        setGEditId(null);
+        setGVal('');
+      };
+
+      const startEditFirinGas = (r) => {
+        setTab('GAZ');
+        setGEditId(r.id);
+        setGDate(r.date);
+        setGKiln(r.kiln);
+        setGVal(String(r.meterValue || ''));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const saveFirinGas = (e) => {
         e.preventDefault();
+        const existing = gEditId ? gasLogs.find(x => x.id === gEditId) : null;
         const rec = {
-          id: genId(),
+          id: gEditId || genId(),
           date: gDate,
           kiln: gKiln,
           meterValue: Number(gVal) || 0,
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
-        setGasLogs(prev => [rec, ...prev]);
-        setGVal('');
-        notify(`${gKiln} gaz sayaç değeri kaydedildi.`);
+        if (gEditId) {
+          setGasLogs(prev => prev.map(x => (x.id === gEditId ? rec : x)));
+          notify(`${gKiln} gaz sayaç kaydı güncellendi.`);
+        } else {
+          setGasLogs(prev => [rec, ...prev]);
+          notify(`${gKiln} gaz sayaç değeri kaydedildi.`);
+        }
+        resetGasForm();
       };
 
       const filtered = useMemo(() => logs.filter(r => r.date >= startDate && r.date <= endDate), [logs, startDate, endDate]);
@@ -2235,8 +2994,12 @@
             <>
               <form onSubmit={saveEntry} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
-                  <h2 className="text-base sm:text-lg font-extrabold">{tab === 'URETIM' ? 'Fırın Vardiya Üretim & Kapasite Girişi' : 'Fırın Duruş Girişi (Fırın / Makine / Elektrik)'}</h2>
-                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                  <h2 className="text-base sm:text-lg font-extrabold">
+                    {editId
+                      ? `✏️ Fırın ${tab === 'URETIM' ? 'Üretim' : 'Duruş'} Kaydını Düzenle`
+                      : (tab === 'URETIM' ? 'Fırın Vardiya Üretim & Kapasite Girişi' : 'Fırın Duruş Girişi (Fırın / Makine / Elektrik)')}
+                  </h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required />
@@ -2275,12 +3038,12 @@
                     <DowntimeBox title="3. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                   </div>
                 )}
-                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-orange-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                <FormActionBar isEditing={Boolean(editId)} onCancel={resetForm} saveLabel="Fırın Verisini Kaydet" colorClass="bg-orange-600 hover:bg-orange-700" />
               </form>
 
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Verileri</h3>
-                {logs.map(r => {
+                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Verileri (Düzenle / Sil)</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz fırın kaydı girilmemiş.</p> : logs.map(r => {
                   const photos = [
                     ...(r.photo ? [{ url: r.photo, title: r.kiln, caption: r.photoCaption }] : []),
                     ...extractPhotosFromDowntime(r, 'kilnItems', 'kilnPhoto', 'kilnPhotoCap', 'kilnDownDesc', `${r.kiln} Duruşu`),
@@ -2289,21 +3052,22 @@
                   ];
                   return (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
+                      <div className="space-y-1">
                         <div className="flex flex-wrap gap-2 items-center">
                           <span className="px-2.5 py-0.5 rounded-lg bg-orange-600 text-white text-xs font-black">{r.kiln}</span>
                           <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
                           <span className="text-sm font-black text-orange-700">{formatNum(r.m2)} m²</span>
                           {Number(r.maxM2PerHour) > 0 && <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-extrabold">Max: {formatNum(r.maxM2PerHour)} m²/saat</span>}
+                          <AccountBadge rec={r} />
                         </div>
-                        <div className="text-xs text-slate-700 mt-1">
+                        <div className="text-xs text-slate-700">
                           {formatProductsSummary(r)} • Fırın: {r.kilnDownMin || 0}dk {r.kilnDownDesc ? `(${r.kilnDownDesc})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1.5 shrink-0">
                         {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                        <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setKiln(r.kiln); setMaxM2PerHour(String(r.maxM2PerHour || '')); setProducts(r.products?.length ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') })) : [{ productName: r.productName || '', m2: String(r.m2 || '') }]); setFDownRows(unpackDowntimeRows(r, 'kilnItems', 'kilnDownMin', 'kilnDownDesc', 'kilnPhoto', 'kilnPhotoCap')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); setTab((Number(r.m2) || 0) === 0 && ((r.kilnDownMin || 0) + (r.makinaDownMin || 0) + (r.elektrikDownMin || 0) > 0) ? 'DURUS' : 'URETIM'); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
-                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                        <button type="button" onClick={() => startEditEntry(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); if (editId === r.id) resetForm(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                       </div>
                     </div>
                   );
@@ -2315,7 +3079,10 @@
           {tab === 'GAZ' && (
             <div className="space-y-4">
               <form onSubmit={saveFirinGas} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                <h2 className="text-base font-extrabold">Fırın 1 & Fırın 2 Günlük Gaz Sayaç Girişi</h2>
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h2 className="text-base font-extrabold">{gEditId ? '✏️ Fırın Gaz Sayaç Kaydını Düzenle' : 'Fırın 1 & Fırın 2 Günlük Gaz Sayaç Girişi'}</h2>
+                  {gEditId && <button type="button" onClick={resetGasForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <DualDateFields isoDate={gDate} onChangeISO={setGDate} />
                   <div>
@@ -2327,14 +3094,20 @@
                     <input type="number" inputMode="decimal" step="0.1" placeholder="Örn: 14520" value={gVal} onChange={(e) => setGVal(e.target.value)} className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-slate-300 text-sm font-bold" required />
                   </div>
                 </div>
-                <div className="flex justify-end"><button type="submit" className="px-6 py-3 rounded-xl bg-orange-600 text-white font-extrabold text-sm">💾 Gaz Sayaç Kaydet</button></div>
+                <FormActionBar isEditing={Boolean(gEditId)} onCancel={resetGasForm} saveLabel="Gaz Sayaç Kaydet" colorClass="bg-orange-600 hover:bg-orange-700" />
               </form>
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2">
-                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Gaz Sayaç Değerleri</h3>
-                {gasLogs.length === 0 ? <p className="text-xs text-slate-400 py-3">Henüz gaz sayacı girilmemiş.</p> : gasLogs.map(r => (
-                  <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs font-bold">
-                    <span>{isoToTR(r.date)} • <span className="px-2 py-0.5 rounded bg-orange-600 text-white font-black">{r.kiln}</span> • <strong className="text-orange-700 text-sm">{formatNum(r.meterValue)} m³</strong> ({r.operator})</span>
-                    <button type="button" onClick={() => askDelete('Gaz sayaç kaydı silinsin mi?', () => setGasLogs(prev => prev.filter(x => x.id !== r.id)))} className="px-3 py-1 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button>
+                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Gaz Sayaç Değerleri (Düzenle / Sil)</h3>
+                {gasLogs.length === 0 ? <p className="text-xs text-slate-400 py-3 text-center">Henüz gaz sayacı girilmemiş.</p> : gasLogs.map(r => (
+                  <div key={r.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-bold">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{isoToTR(r.date)} • <span className="px-2 py-0.5 rounded bg-orange-600 text-white font-black">{r.kiln}</span> • <strong className="text-orange-700 text-sm">{formatNum(r.meterValue)} m³</strong></span>
+                      <AccountBadge rec={r} />
+                    </div>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button type="button" onClick={() => startEditFirinGas(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 font-extrabold">Düzenle</button>
+                      <button type="button" onClick={() => askDelete('Gaz sayaç kaydı silinsin mi?', () => { setGasLogs(prev => prev.filter(x => x.id !== r.id)); if (gEditId === r.id) resetGasForm(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 font-extrabold">Sil</button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2343,7 +3116,6 @@
 
           {tab === 'RULO' && (
             <div className="space-y-4">
-              {/* ÜST RULO STOK ÖZETİ VE FORMEN STOK GİRİŞ PANELİ */}
               <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white rounded-3xl p-4 sm:p-6 shadow-lg border border-teal-800/60 space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
@@ -2355,157 +3127,78 @@
                       <span>Toplam Değiştirilen: <strong className="text-amber-300">{formatNum(rollerStats.totalChanged, 0)} Adet</strong></span>
                       <span>Fırın 1: <strong className="text-orange-300">{formatNum(rollerStats.firin1Changed, 0)} Adet</strong></span>
                       <span>Fırın 2: <strong className="text-blue-300">{formatNum(rollerStats.firin2Changed, 0)} Adet</strong></span>
+                      {rollerStock?.updatedByAccount && <span>Son Stok Ayarı: <strong className="text-teal-300">@{rollerStock.updatedByAccount}</strong></span>}
                     </div>
                   </div>
 
                   {isFormen && (
                     <div className="flex flex-col sm:flex-row gap-2.5 bg-slate-900/85 p-3.5 rounded-2xl border border-teal-700/60">
-                      <form onSubmit={handleSetRollerStock} className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min="0"
-                          step="1"
-                          placeholder="Net Stok Adet"
-                          value={rStockSetInput}
-                          onChange={(e) => setRStockSetInput(e.target.value)}
-                          className="w-32 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white"
-                        />
-                        <button type="submit" className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs whitespace-nowrap">
-                          Stoğu Ayarla
-                        </button>
+                      <form onSubmit={handleSetRollerStock} className="flex items-center gap-1.5">
+                        <input type="number" inputMode="numeric" min="0" step="1" placeholder="Net Stok Adet" value={rStockSetInput} onChange={(e) => setRStockSetInput(e.target.value)} className="w-32 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white" />
+                        <button type="submit" className="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs whitespace-nowrap">Stoğu Ayarla</button>
+                        {rStockSetInput !== '' && <button type="button" onClick={() => setRStockSetInput('')} className="px-2.5 py-2 rounded-xl bg-slate-700 text-slate-200 font-extrabold text-xs">İptal</button>}
                       </form>
-                      <form onSubmit={handleAddRollerStock} className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          min="1"
-                          step="1"
-                          placeholder="+ Gelen Rulo"
-                          value={rStockAddInput}
-                          onChange={(e) => setRStockAddInput(e.target.value)}
-                          className="w-28 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white"
-                        />
-                        <button type="submit" className="px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-extrabold text-xs whitespace-nowrap">
-                          + Stok Ekle
-                        </button>
+                      <form onSubmit={handleAddRollerStock} className="flex items-center gap-1.5">
+                        <input type="number" inputMode="numeric" min="1" step="1" placeholder="+ Gelen Rulo" value={rStockAddInput} onChange={(e) => setRStockAddInput(e.target.value)} className="w-28 px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-sm font-bold text-white" />
+                        <button type="submit" className="px-3 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-extrabold text-xs whitespace-nowrap">+ Stok Ekle</button>
+                        {rStockAddInput !== '' && <button type="button" onClick={() => setRStockAddInput('')} className="px-2.5 py-2 rounded-xl bg-slate-700 text-slate-200 font-extrabold text-xs">İptal</button>}
                       </form>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* OPERATÖR RULO DEĞİŞİM GİRİŞ FORMU */}
               <form onSubmit={saveRollerChange} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <h2 className="text-base sm:text-lg font-extrabold">
                     {rEditId ? '✏️ Rulo Değişim Kaydını Düzenle' : '🧱 Operatör Rulo Değişim Girişi (Stoktan Otomatik Düşer)'}
                   </h2>
-                  {rEditId && (
-                    <button type="button" onClick={() => { setREditId(null); setRCount(''); setRNote(''); }} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">
-                      İptal
-                    </button>
-                  )}
+                  {rEditId && <button type="button" onClick={resetRollerForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label>
-                    <input type="date" value={rDate} onChange={(e) => setRDate(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-extrabold text-slate-600 mb-1">VARDİYA</label>
-                    <select value={rShift} onChange={(e) => setRShift(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-extrabold text-slate-600 mb-1">FIRIN SEÇİMİ</label>
-                    <select value={rKiln} onChange={(e) => setRKiln(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{FIRIN_LIST.map(k => <option key={k}>{k}</option>)}</select>
-                  </div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">TARİH</label><input type="date" value={rDate} onChange={(e) => setRDate(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required /></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">VARDİYA</label><select value={rShift} onChange={(e) => setRShift(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select></div>
+                  <div><label className="block text-[11px] font-extrabold text-slate-600 mb-1">FIRIN SEÇİMİ</label><select value={rKiln} onChange={(e) => setRKiln(e.target.value)} className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{FIRIN_LIST.map(k => <option key={k}>{k}</option>)}</select></div>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-teal-50/70 border border-teal-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                   <div className="md:col-span-4">
                     <label className="block text-xs font-extrabold uppercase text-teal-950 mb-1">DEĞİŞTİRİLEN RULO ADEDİ</label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min="1"
-                      step="1"
-                      placeholder="Örn: 6"
-                      value={rCount}
-                      onChange={(e) => setRCount(e.target.value)}
-                      className="w-full px-4 py-3 rounded-xl bg-white border border-teal-400 text-lg font-black text-slate-900"
-                      required
-                    />
+                    <input type="number" inputMode="numeric" min="1" step="1" placeholder="Örn: 6" value={rCount} onChange={(e) => setRCount(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-white border border-teal-400 text-lg font-black text-slate-900" required />
                   </div>
                   <div className="md:col-span-5">
                     <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">MODÜL / BÖLGE / AÇIKLAMA (OPSİYONEL)</label>
-                    <input
-                      type="text"
-                      placeholder="Örn: Modül 12 kırık rulo değişimi"
-                      value={rNote}
-                      onChange={(e) => setRNote(e.target.value)}
-                      className="w-full px-3.5 py-3 rounded-xl bg-white border border-slate-300 text-sm font-semibold"
-                    />
+                    <input type="text" placeholder="Örn: Modül 12 kırık rulo değişimi" value={rNote} onChange={(e) => setRNote(e.target.value)} className="w-full px-3.5 py-3 rounded-xl bg-white border border-slate-300 text-sm font-semibold" />
                   </div>
                   <div className="md:col-span-3 p-3 rounded-xl bg-white border border-teal-200 text-center">
                     <div className="text-[10px] font-bold text-slate-500 uppercase">İŞLEM SONRASI KALACAK STOK</div>
-                    <div className="text-lg font-black text-teal-800">
-                      {formatNum(rollerStats.currentStock - (Number(rCount) || 0), 0)} Adet
-                    </div>
+                    <div className="text-lg font-black text-teal-800">{formatNum(rollerStats.currentStock - (Number(rCount) || 0), 0)} Adet</div>
                   </div>
                 </div>
 
-                <div className="flex justify-end">
-                  <button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow">
-                    💾 {rEditId ? 'Kaydı Güncelle' : 'Rulo Değişimini Kaydet (-Stoktan Düş)'}
-                  </button>
-                </div>
+                <FormActionBar isEditing={Boolean(rEditId)} onCancel={resetRollerForm} saveLabel="Rulo Değişimini Kaydet (-Stoktan Düş)" colorClass="bg-teal-700 hover:bg-teal-800" />
               </form>
 
-              {/* KAYDEDİLEN RULO DEĞİŞİM LİSTESİ */}
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Rulo Değişimleri</h3>
+                <h3 className="text-sm font-extrabold">Kaydedilen Fırın Rulo Değişimleri (Düzenle / Sil)</h3>
                 {(!rollerLogs || rollerLogs.length === 0) ? (
                   <p className="text-xs text-slate-400 py-4 text-center">Henüz rulo değişim kaydı girilmemiş.</p>
                 ) : (
                   rollerLogs.map(r => (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
+                      <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="px-2.5 py-0.5 rounded-lg bg-teal-700 text-white text-xs font-black">{r.kiln}</span>
                           <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
                           <span className="px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-black">-{formatNum(r.changedCount, 0)} Adet Rulo</span>
-                          <span className="text-[11px] text-slate-500">({r.operator})</span>
+                          <AccountBadge rec={r} />
                         </div>
-                        {r.note && <div className="text-xs text-slate-700 font-semibold mt-1">{r.note}</div>}
+                        {r.note && <div className="text-xs text-slate-700 font-semibold">{r.note}</div>}
                       </div>
                       <div className="flex gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setREditId(r.id);
-                            setRDate(r.date);
-                            setRShift(r.shift);
-                            setRKiln(r.kiln);
-                            setRCount(String(r.changedCount || ''));
-                            setRNote(r.note || '');
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold"
-                        >
-                          Düzenle
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => askDelete('Bu rulo değişim kaydı silinsin ve düşülen adet stoğa geri eklensin mi?', () => {
-                            setRollerLogs(prev => prev.filter(x => x.id !== r.id));
-                            notify(`+${r.changedCount} adet rulo stoğa iade edildi.`);
-                          })}
-                          className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
-                        >
-                          Sil (+İade)
-                        </button>
+                        <button type="button" onClick={() => startEditRoller(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Bu rulo değişim kaydı silinsin ve düşülen adet stoğa geri eklensin mi?', () => { setRollerLogs(prev => prev.filter(x => x.id !== r.id)); if (rEditId === r.id) resetRollerForm(); notify(`+${r.changedCount} adet rulo stoğa iade edildi.`); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil (+İade)</button>
                       </div>
                     </div>
                   ))
@@ -2533,23 +3226,30 @@
                 <InteractiveTrendChartCard selectable title="Fırın Günlük Üretim Trendi (m²)" series={[{ key: 'firin1M2', label: 'Fırın 1', unit: 'm²', color: '#ea580c', invertTrend: false }, { key: 'firin2M2', label: 'Fırın 2', unit: 'm²', color: '#2563eb', invertTrend: false }]} data={stats.dailySeries} />
                 <InteractiveTrendChartCard selectable title="Fırın Günlük Duruş Trendi (dk)" series={[{ key: 'kilnDown', label: 'Fırın Duruşu', unit: 'dk', color: '#ea580c', invertTrend: true }, { key: 'makDown', label: 'Makine Bakım', unit: 'dk', color: '#e11d48', invertTrend: true }, { key: 'elkDown', label: 'Elektrik Bakım', unit: 'dk', color: '#4f46e5', invertTrend: true }]} data={stats.dailySeries} />
               </div>
+
+              <ChefAuditLogCard
+                title="Fırın Üretim & Duruş Veri Girişi Yapan Hesaplar"
+                records={filtered}
+                renderDetail={(r) => `${r.kiln} • ${formatProductsSummary(r)} (${formatNum(r.m2)} m²) • Max: ${formatNum(r.maxM2PerHour || 0)} m²/s • Duruş: ${(Number(r.kilnDownMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                onQuickEdit={startEditEntry}
+                onQuickDelete={(r) => askDelete('Fırın kaydı silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-white p-4 rounded-3xl border border-slate-200 space-y-2">
-                  <h3 className="text-sm font-extrabold">Seçili Tarih Aralığı Fırın Gaz Sayaç Kayıtları</h3>
-                  {filteredGas.length === 0 ? <p className="text-xs text-slate-400">Kayıt yok.</p> : filteredGas.map(r => <div key={r.id} className="p-2.5 rounded-xl bg-slate-50 text-xs font-bold">{isoToTR(r.date)} • {r.kiln} • <strong className="text-orange-700">{formatNum(r.meterValue)} m³</strong></div>)}
-                </div>
-                <div className="bg-white p-4 rounded-3xl border border-slate-200 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-extrabold">Fırın Rulo Stok & Değişim Özeti</h3>
-                    <span className="px-2.5 py-1 rounded-full bg-teal-100 text-teal-900 text-xs font-black">Kalan Stok: {formatNum(rollerStats.currentStock, 0)} Adet</span>
-                  </div>
-                  {filteredRollers.length === 0 ? <p className="text-xs text-slate-400">Seçili dönemde rulo değişimi yok.</p> : filteredRollers.map(r => (
-                    <div key={r.id} className="p-2.5 rounded-xl bg-slate-50 text-xs font-bold flex justify-between">
-                      <span>{isoToTR(r.date)} • {r.kiln} {r.note ? `(${r.note})` : ''}</span>
-                      <strong className="text-rose-700">-{r.changedCount} Adet</strong>
-                    </div>
-                  ))}
-                </div>
+                <ChefAuditLogCard
+                  title="Fırın Gaz Sayaç Girişi Yapan Hesaplar"
+                  records={filteredGas}
+                  renderDetail={(r) => `${r.kiln} • Gaz Sayaç: ${formatNum(r.meterValue)} m³`}
+                  onQuickEdit={startEditFirinGas}
+                  onQuickDelete={(r) => askDelete('Gaz sayaç kaydı silinsin mi?', () => { setGasLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+                />
+                <ChefAuditLogCard
+                  title={`Fırın Rulo Değişim Kayıtları (Kalan Stok: ${formatNum(rollerStats.currentStock, 0)} Adet)`}
+                  records={filteredRollers}
+                  renderDetail={(r) => `${r.kiln} • -${r.changedCount} Adet Rulo${r.note ? ` (${r.note})` : ''}`}
+                  onQuickEdit={startEditRoller}
+                  onQuickDelete={(r) => askDelete('Rulo değişim kaydı silinsin ve stoğa iade edilsin mi?', () => { setRollerLogs(prev => prev.filter(x => x.id !== r.id)); notify(`+${r.changedCount} adet rulo iade edildi.`); })}
+                />
               </div>
             </div>
           )}
@@ -2558,7 +3258,7 @@
     }
 
     // =========================================================================
-    // 5. BÖLÜM: KARELEME / POLİSAJ (+ ÜRÜN EKLE VE + DURUŞ EKLE DESTEKLİ)
+    // 5. BÖLÜM: KARELEME / POLİSAJ (DÜZENLE / İPTAL VE HESAP DENETİM LOGLU)
     // =========================================================================
     function KarelemePolisajSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
@@ -2583,8 +3283,26 @@
         setElkDownRows([emptyDownRow()]);
       };
 
+      const startEditRecord = (r) => {
+        setMode('ENTRY');
+        setEditId(r.id);
+        setDate(r.date);
+        setShift(r.shift);
+        setLine(r.line);
+        setProducts(
+          r.products?.length
+            ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') }))
+            : [{ productName: r.productName || '', m2: String(r.m2 || '') }]
+        );
+        setKpDownRows(unpackDowntimeRows(r, 'kpItems', 'kpDownMin', 'kpDownDesc', 'kpPhoto', 'kpPhotoCap'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleSave = (e) => {
         e.preventDefault();
+        const existing = editId ? logs.find(x => x.id === editId) : null;
         const cleaned = products.map(p => ({ productName: (p.productName || '').trim(), m2: Number(p.m2) || 0 })).filter(p => p.productName || p.m2 > 0);
         const totalM2 = cleaned.reduce((s, p) => s + p.m2, 0);
         const kpPack = packDowntimeRows(kpDownRows);
@@ -2599,7 +3317,7 @@
           kpItems: kpPack.items, kpDownMin: kpPack.totalMin, kpDownDesc: kpPack.summaryDesc, kpPhoto: kpPack.firstPhoto, kpPhotoCap: kpPack.firstCap,
           makinaItems: mPack.items, makinaDownMin: mPack.totalMin, makinaDownDesc: mPack.summaryDesc, makinaPhoto: mPack.firstPhoto, makinaPhotoCap: mPack.firstCap,
           elektrikItems: ePack.items, elektrikDownMin: ePack.totalMin, elektrikDownDesc: ePack.summaryDesc, elektrikPhoto: ePack.firstPhoto, elektrikPhotoCap: ePack.firstCap,
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
         if (editId) { setLogs(prev => prev.map(x => (x.id === editId ? rec : x))); notify('Kareleme/Polisaj kaydı güncellendi.'); }
@@ -2636,7 +3354,10 @@
           {mode === 'ENTRY' ? (
             <>
               <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b pb-3"><h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Kareleme / Polisaj Düzenle' : 'Kareleme / Polisaj Vardiya Girişi'}</h2>{editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}</div>
+                <div className="flex items-center justify-between border-b pb-3">
+                  <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Kareleme / Polisaj Kaydını Düzenle' : 'Kareleme / Polisaj Vardiya Girişi'}</h2>
+                  {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold" required /><select value={shift} onChange={(e) => setShift(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white">{SHIFTS.map(s => <option key={s}>{s}</option>)}</select><select value={line} onChange={(e) => setLine(e.target.value)} className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-extrabold bg-white">{KARELEME_POLISAJ_LINES.map(l => <option key={l}>{l}</option>)}</select></div>
                 <MultiProductEditor lineLabel={line} theme="purple" products={products} setProducts={setProducts} />
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -2644,11 +3365,12 @@
                   <DowntimeBox title="2. 🔧 MAKİNE BAKIM DURUŞU" theme="rose" rows={makDownRows} setRows={setMakDownRows} />
                   <DowntimeBox title="3. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                 </div>
-                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-purple-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                <FormActionBar isEditing={Boolean(editId)} onCancel={resetForm} saveLabel="Kareleme / Polisaj Verisini Kaydet" colorClass="bg-purple-600 hover:bg-purple-700" />
               </form>
+
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Kareleme / Polisaj Verileri</h3>
-                {logs.map(r => {
+                <h3 className="text-sm font-extrabold">Kaydedilen Kareleme / Polisaj Verileri (Düzenle / Sil)</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt girilmemiş.</p> : logs.map(r => {
                   const photos = [
                     ...extractPhotosFromDowntime(r, 'kpItems', 'kpPhoto', 'kpPhotoCap', 'kpDownDesc', `${r.line} Hat Duruşu`),
                     ...extractPhotosFromDowntime(r, 'makinaItems', 'makinaPhoto', 'makinaPhotoCap', 'makinaDownDesc', `${r.line} Makine Bakım`),
@@ -2656,16 +3378,21 @@
                   ];
                   return (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-purple-600 text-white text-xs font-black">{r.line}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-purple-700">{formatNum(r.m2)} m²</span></div>
-                        <div className="text-xs text-slate-700 mt-1">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-purple-600 text-white text-xs font-black">{r.line}</span>
+                          <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                          <span className="text-sm font-black text-purple-700">{formatNum(r.m2)} m²</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="text-xs text-slate-700">
                           {formatProductsSummary(r)} • Hat: {r.kpDownMin || 0}dk {r.kpDownDesc ? `(${r.kpDownDesc})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1.5 shrink-0">
                         {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                        <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setLine(r.line); setProducts(r.products?.length ? r.products.map(p => ({ productName: p.productName || '', m2: String(p.m2 || '') })) : [{ productName: r.productName || '', m2: String(r.m2 || '') }]); setKpDownRows(unpackDowntimeRows(r, 'kpItems', 'kpDownMin', 'kpDownDesc', 'kpPhoto', 'kpPhotoCap')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
-                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                        <button type="button" onClick={() => startEditRecord(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); if (editId === r.id) resetForm(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                       </div>
                     </div>
                   );
@@ -2695,6 +3422,13 @@
               </div>
               <SimpleBarChartCard title="Hat Bazlı Toplam Metrekare" unit="m²" colorClass="bg-purple-600" data={stats.byLine.map(x => ({ label: x.line, value: x.m2 }))} />
               <ParetoCard title="Kareleme / Polisaj Duruş Paretosu" titleColor="text-rose-700" barColor="bg-purple-600" items={stats.pareto} />
+              <ChefAuditLogCard
+                title="Kareleme / Polisaj Veri Girişi Yapan Hesaplar & Kayıt Denetimi"
+                records={filtered}
+                renderDetail={(r) => `${r.line} • ${formatProductsSummary(r)} (${formatNum(r.m2)} m²) • Duruş: ${(Number(r.kpDownMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                onQuickEdit={startEditRecord}
+                onQuickDelete={(r) => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
             </div>
           )}
         </div>
@@ -2702,7 +3436,7 @@
     }
 
     // =========================================================================
-    // 6. BÖLÜM: PAKETLEME (+ ÜRÜN EKLE VE 4 KATEGORİDE + DURUŞ EKLE DESTEKLİ)
+    // 6. BÖLÜM: PAKETLEME (DÜZENLE / İPTAL VE HESAP DENETİM LOGLU)
     // =========================================================================
     function PaketlemeSection({ currentUser, logs, setLogs, openLightbox, askDelete, notify }) {
       const isFormen = currentUser.role === 'FO';
@@ -2731,8 +3465,27 @@
         setElkDownRows([emptyDownRow()]);
       };
 
+      const startEditRecord = (r) => {
+        setMode('ENTRY');
+        setEditId(r.id);
+        setDate(r.date);
+        setShift(r.shift);
+        setLine(r.line);
+        setProducts(
+          r.products?.length
+            ? r.products.map(x => ({ productName: x.productName || '', m2: String(x.m2 || ''), qualityPct: String(x.qualityPct || ''), defectsText: x.defectsText || '' }))
+            : [{ productName: '', m2: '', qualityPct: '98', defectsText: '' }]
+        );
+        setPakDownRows(unpackDowntimeRows(r, 'paketItems', 'paketDownMin', 'paketDownDesc', 'paketPhoto', 'paketPhotoCap'));
+        setKpDownRows(unpackDowntimeRows(r, 'kpItems', 'kpDownMin', 'kpDownDesc', 'kpPhoto', 'kpPhotoCap'));
+        setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap'));
+        setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap'));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleSave = (e) => {
         e.preventDefault();
+        const existing = editId ? logs.find(x => x.id === editId) : null;
         const cleaned = products
           .map(p => ({ productName: p.productName.trim(), m2: Number(p.m2) || 0, qualityPct: Number(p.qualityPct) || 0, defectsText: p.defectsText.trim() }))
           .filter(p => p.productName || p.m2 > 0);
@@ -2754,7 +3507,7 @@
           kpItems: kpPack.items, kpDownMin: kpPack.totalMin, kpDownDesc: kpPack.summaryDesc, kpPhoto: kpPack.firstPhoto, kpPhotoCap: kpPack.firstCap,
           makinaItems: mPack.items, makinaDownMin: mPack.totalMin, makinaDownDesc: mPack.summaryDesc, makinaPhoto: mPack.firstPhoto, makinaPhotoCap: mPack.firstCap,
           elektrikItems: ePack.items, elektrikDownMin: ePack.totalMin, elektrikDownDesc: ePack.summaryDesc, elektrikPhoto: ePack.firstPhoto, elektrikPhotoCap: ePack.firstCap,
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
         if (editId) { setLogs(prev => prev.map(x => (x.id === editId ? rec : x))); notify('Paketleme kaydı güncellendi.'); }
@@ -2800,10 +3553,10 @@
           {mode === 'ENTRY' ? (
             <>
               <form onSubmit={handleSave} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                   <h2 className="text-base sm:text-lg font-extrabold">{editId ? '✏️ Paketleme Kaydını Düzenle' : 'Paketleme Vardiya Veri Girişi'}</h2>
                   <div className="flex gap-2">
-                    {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                    {editId && <button type="button" onClick={resetForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">✕ Düzenlemeyi İptal Et</button>}
                     <button type="button" onClick={() => setProducts(prev => [...prev, { productName: '', m2: '', qualityPct: '98', defectsText: '' }])} className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">+ Ürün Ekle</button>
                   </div>
                 </div>
@@ -2827,12 +3580,12 @@
                   <DowntimeBox title="3. 🔧 MAKİNE BAKIM DURUŞU" theme="rose" rows={makDownRows} setRows={setMakDownRows} />
                   <DowntimeBox title="4. ⚡ ELEKTRİK BAKIM DURUŞU" theme="indigo" rows={elkDownRows} setRows={setElkDownRows} />
                 </div>
-                <div className="flex justify-end"><button type="submit" className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-600 text-white font-extrabold text-sm">💾 Kaydet</button></div>
+                <FormActionBar isEditing={Boolean(editId)} onCancel={resetForm} saveLabel="Paketleme Verisini Kaydet" colorClass="bg-emerald-600 hover:bg-emerald-700" />
               </form>
 
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen Paketleme Verileri</h3>
-                {logs.map(r => {
+                <h3 className="text-sm font-extrabold">Kaydedilen Paketleme Verileri (Düzenle / Sil)</h3>
+                {logs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz kayıt girilmemiş.</p> : logs.map(r => {
                   const photos = [
                     ...(r.photo ? [{ url: r.photo, title: r.line, caption: r.photoCaption }] : []),
                     ...extractPhotosFromDowntime(r, 'paketItems', 'paketPhoto', 'paketPhotoCap', 'paketDownDesc', `${r.line} Paketleme Duruşu`),
@@ -2842,16 +3595,21 @@
                   ];
                   return (
                     <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap gap-2 items-center"><span className="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white text-xs font-black">{r.line}</span><span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span><span className="text-sm font-black text-emerald-700">{formatNum(r.totalM2)} m² • %{formatNum(r.weightedQuality, 1)}</span></div>
-                        <div className="text-xs text-slate-600 mt-1">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap gap-2 items-center">
+                          <span className="px-2.5 py-0.5 rounded-lg bg-emerald-600 text-white text-xs font-black">{r.line}</span>
+                          <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
+                          <span className="text-sm font-black text-emerald-700">{formatNum(r.totalM2)} m² • %{formatNum(r.weightedQuality, 1)}</span>
+                          <AccountBadge rec={r} />
+                        </div>
+                        <div className="text-xs text-slate-600">
                           Paket: {r.paketDownMin || 0}dk {r.paketDownDesc ? `(${r.paketDownDesc})` : ''} • Kar/Pol: {r.kpDownMin || 0}dk {r.kpDownDesc ? `(${r.kpDownDesc})` : ''} • Mak.Bakım: {r.makinaDownMin || 0}dk {r.makinaDownDesc ? `(${r.makinaDownDesc})` : ''} • Elk.Bakım: {r.elektrikDownMin || 0}dk {r.elektrikDownDesc ? `(${r.elektrikDownDesc})` : ''}
                         </div>
                       </div>
                       <div className="flex gap-1.5 shrink-0">
                         {photos.length > 0 && <button type="button" onClick={() => openLightbox(photos)} className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">Foto ({photos.length})</button>}
-                        <button type="button" onClick={() => { setEditId(r.id); setDate(r.date); setShift(r.shift); setLine(r.line); setProducts(r.products?.length ? r.products.map(x => ({ productName: x.productName || '', m2: String(x.m2 || ''), qualityPct: String(x.qualityPct || ''), defectsText: x.defectsText || '' })) : [{ productName: '', m2: '', qualityPct: '98', defectsText: '' }]); setPakDownRows(unpackDowntimeRows(r, 'paketItems', 'paketDownMin', 'paketDownDesc', 'paketPhoto', 'paketPhotoCap')); setKpDownRows(unpackDowntimeRows(r, 'kpItems', 'kpDownMin', 'kpDownDesc', 'kpPhoto', 'kpPhotoCap')); setMakDownRows(unpackDowntimeRows(r, 'makinaItems', 'makinaDownMin', 'makinaDownDesc', 'makinaPhoto', 'makinaPhotoCap')); setElkDownRows(unpackDowntimeRows(r, 'elektrikItems', 'elektrikDownMin', 'elektrikDownDesc', 'elektrikPhoto', 'elektrikPhotoCap')); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
-                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
+                        <button type="button" onClick={() => startEditRecord(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Düzenle</button>
+                        <button type="button" onClick={() => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); if (editId === r.id) resetForm(); notify('Silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">Sil</button>
                       </div>
                     </div>
                   );
@@ -2879,6 +3637,13 @@
                 {stats.defects.length === 0 ? <p className="text-xs text-slate-400">Hata notu bulunmuyor.</p> : stats.defects.map((d, i) => (<div key={i} className="p-3 rounded-2xl bg-slate-50 border text-xs flex flex-wrap justify-between gap-2"><span><strong>{d.line} • {d.productName}:</strong> {d.defectsText}</span><span className="font-black text-emerald-700">{formatNum(d.m2)} m² • %{d.qualityPct}</span></div>))}
               </div>
               <ParetoCard title="Paketleme, Kar/Pol, Makine & Elektrik Duruş Paretosu" titleColor="text-rose-700" barColor="bg-emerald-600" items={stats.pareto} />
+              <ChefAuditLogCard
+                title="Paketleme Veri Girişi Yapan Hesaplar & Kayıt Denetimi"
+                records={filtered}
+                renderDetail={(r) => `${r.line} • ${formatNum(r.totalM2)} m² (%${formatNum(r.weightedQuality, 1)} Kalite) • Duruş: ${(Number(r.paketDownMin) || 0) + (Number(r.kpDownMin) || 0) + (Number(r.makinaDownMin) || 0) + (Number(r.elektrikDownMin) || 0)} dk`}
+                onQuickEdit={startEditRecord}
+                onQuickDelete={(r) => askDelete('Kayıt silinsin mi?', () => { setLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
             </div>
           )}
         </div>
@@ -2903,6 +3668,10 @@
       const [accDesc, setAccDesc] = useState('');
       const [accPhoto, setAccPhoto] = useState('');
       const [accPhotoCap, setAccPhotoCap] = useState('');
+
+      // Şef Analiz Tarih Filtresi
+      const [startDate, setStartDate] = useState(addDaysISO(-7));
+      const [endDate, setEndDate] = useState(addDaysISO(-1));
 
       const snapshot = useMemo(() => computeLgvStockSnapshot(stockLogs), [stockLogs]);
 
@@ -2933,6 +3702,24 @@
         setEditStockId(null);
         setHamRows([{ productName: '', boxCount: '' }]);
         setPismisRows([{ productName: '', sehpaCount: '', katCount: '' }]);
+      };
+
+      const startEditStock = (r) => {
+        setTab('STOK');
+        setEditStockId(r.id);
+        setSDate(r.date);
+        setSShift(r.shift);
+        setHamRows(
+          r.hamProducts?.length
+            ? r.hamProducts.map(p => ({ productName: p.productName || '', boxCount: String(p.boxCount || '') }))
+            : [{ productName: '', boxCount: '' }]
+        );
+        setPismisRows(
+          r.pismisProducts?.length
+            ? r.pismisProducts.map(p => ({ productName: p.productName || '', sehpaCount: String(p.sehpaCount || ''), katCount: String(p.katCount || '') }))
+            : [{ productName: '', sehpaCount: '', katCount: '' }]
+        );
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       };
 
       const handleSaveStock = (e) => {
@@ -2972,6 +3759,7 @@
         const totalHamM2 = cleanedHam.reduce((s, r) => s + r.m2, 0);
         const totalSehpa = cleanedPismis.reduce((s, r) => s + r.sehpaCount, 0);
         const totalPismisM2 = cleanedPismis.reduce((s, r) => s + r.m2, 0);
+        const existing = editStockId ? stockLogs.find(x => x.id === editStockId) : null;
 
         const rec = {
           id: editStockId || genId(),
@@ -2985,7 +3773,7 @@
           pismisProducts: cleanedPismis,
           totalSehpa,
           totalPismisM2,
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
 
@@ -3007,12 +3795,25 @@
         setAccPhotoCap('');
       };
 
+      const startEditAccident = (r) => {
+        setTab('KAZA');
+        setEditAccId(r.id);
+        setADate(r.date);
+        setAShift(r.shift);
+        setLgvCode(r.lgvCode || '');
+        setAccDesc(r.description || '');
+        setAccPhoto(r.photo || '');
+        setAccPhotoCap(r.photoCaption || '');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      };
+
       const handleSaveAccident = (e) => {
         e.preventDefault();
         if (!accDesc.trim() && !accPhoto) {
           notify('Lütfen kaza açıklaması veya fotoğraf ekleyiniz.');
           return;
         }
+        const existing = editAccId ? accidentLogs.find(x => x.id === editAccId) : null;
         const rec = {
           id: editAccId || genId(),
           date: aDate,
@@ -3021,7 +3822,7 @@
           description: accDesc.trim(),
           photo: accPhoto,
           photoCaption: accPhotoCap.trim(),
-          operator: currentUser.fullName || currentUser.username,
+          ...buildActorMeta(currentUser, existing),
           updatedAt: Date.now()
         };
         if (editAccId) {
@@ -3033,6 +3834,25 @@
         }
         resetAccForm();
       };
+
+      const filteredStocks = useMemo(
+        () => stockLogs.filter(r => r.date >= startDate && r.date <= endDate),
+        [stockLogs, startDate, endDate]
+      );
+      const filteredAccidents = useMemo(
+        () => accidentLogs.filter(r => r.date >= startDate && r.date <= endDate),
+        [accidentLogs, startDate, endDate]
+      );
+
+      const lgvDailySeries = useMemo(() => {
+        const dayMap = {};
+        filteredStocks.forEach(r => {
+          if (!dayMap[r.date]) dayMap[r.date] = { date: r.date, label: isoToTR(r.date).slice(0, 5), hamM2: 0, pismisM2: 0 };
+          if (r.hasHam) dayMap[r.date].hamM2 = Number(r.totalHamM2) || 0;
+          if (r.hasPismis) dayMap[r.date].pismisM2 = Number(r.totalPismisM2) || 0;
+        });
+        return Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date));
+      }, [filteredStocks]);
 
       return (
         <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-5">
@@ -3063,16 +3883,25 @@
             <button type="button" onClick={() => setTab('KAZA')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'KAZA' ? 'bg-rose-600 text-white shadow' : 'bg-white border border-slate-200'}`}>
               🚨 LGV Kaza Raporu ({accidentLogs.length})
             </button>
+            {isFormen && (
+              <button type="button" onClick={() => setTab('ANALIZ')} className={`px-4 py-2.5 rounded-xl text-xs font-extrabold ${tab === 'ANALIZ' ? 'bg-slate-900 text-white shadow' : 'bg-white border border-slate-200'}`}>
+                📊 Şef Data & Analiz
+              </button>
+            )}
           </div>
 
-          {tab === 'STOK' ? (
+          {tab === 'STOK' && (
             <>
               <form onSubmit={handleSaveStock} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
                   <h2 className="text-base sm:text-lg font-extrabold">
                     {editStockId ? '✏️ LGV Stok Kaydını Düzenle' : 'LGV Vardiya Ham Stok & Pişmiş Stok Girişi'}
                   </h2>
-                  {editStockId && <button type="button" onClick={resetStockForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                  {editStockId && (
+                    <button type="button" onClick={resetStockForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">
+                      ✕ Düzenlemeyi İptal Et
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3216,15 +4045,17 @@
                   </div>
                 </div>
 
-                <div className="flex justify-end">
-                  <button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow">
-                    💾 {editStockId ? 'Stok Kaydını Güncelle' : 'Ham & Pişmiş Stok Verisini Kaydet'}
-                  </button>
-                </div>
+                <FormActionBar
+                  isEditing={Boolean(editStockId)}
+                  onCancel={resetStockForm}
+                  saveLabel="Ham & Pişmiş Stok Verisini Kaydet"
+                  editLabel="Stok Kaydını Güncelle"
+                  colorClass="bg-teal-600 hover:bg-teal-700"
+                />
               </form>
 
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-2.5">
-                <h3 className="text-sm font-extrabold">Kaydedilen LGV Ham & Pişmiş Stok Kayıtları</h3>
+                <h3 className="text-sm font-extrabold">Kaydedilen LGV Ham & Pişmiş Stok Kayıtları (Düzenle / Sil)</h3>
                 {stockLogs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Henüz LGV stok kaydı girilmemiş.</p> : stockLogs.map(r => (
                   <div key={r.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
@@ -3232,7 +4063,7 @@
                         <span className="px-2.5 py-0.5 rounded-lg bg-teal-600 text-white text-xs font-black">{isoToTR(r.date)} • {r.shift}</span>
                         {r.hasHam && <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-extrabold">Ham: {formatNum(r.totalHamM2, 0)} m² ({r.totalBoxes} Box)</span>}
                         {r.hasPismis && <span className="px-2.5 py-0.5 rounded-lg bg-teal-100 text-teal-900 text-xs font-extrabold">Pişmiş: {formatNum(r.totalPismisM2, 2)} m² ({r.totalSehpa} Sehpa)</span>}
-                        <span className="text-[11px] text-slate-500 font-semibold">({r.operator})</span>
+                        <AccountBadge rec={r} />
                       </div>
                       {r.hamProducts?.length > 0 && (
                         <div className="text-xs text-slate-700">
@@ -3248,21 +4079,18 @@
                     <div className="flex gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditStockId(r.id);
-                          setSDate(r.date);
-                          setSShift(r.shift);
-                          setHamRows(r.hamProducts?.length ? r.hamProducts.map(p => ({ productName: p.productName || '', boxCount: String(p.boxCount || '') })) : [{ productName: '', boxCount: '' }]);
-                          setPismisRows(r.pismisProducts?.length ? r.pismisProducts.map(p => ({ productName: p.productName || '', sehpaCount: String(p.sehpaCount || ''), katCount: String(p.katCount || '') })) : [{ productName: '', sehpaCount: '', katCount: '' }]);
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
+                        onClick={() => startEditStock(r)}
                         className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold"
                       >
                         Düzenle
                       </button>
                       <button
                         type="button"
-                        onClick={() => askDelete('Bu LGV stok kaydı silinsin mi?', () => { setStockLogs(prev => prev.filter(x => x.id !== r.id)); notify('Stok kaydı silindi.'); })}
+                        onClick={() => askDelete('Bu LGV stok kaydı silinsin mi?', () => {
+                          setStockLogs(prev => prev.filter(x => x.id !== r.id));
+                          if (editStockId === r.id) resetStockForm();
+                          notify('Stok kaydı silindi.');
+                        })}
                         className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
                       >
                         Sil
@@ -3272,15 +4100,20 @@
                 ))}
               </div>
             </>
-          ) : (
-            /* LGV KAZA RAPORU SAYFASI */
+          )}
+
+          {tab === 'KAZA' && (
             <div className="space-y-4">
               <form onSubmit={handleSaveAccident} className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
                 <div className="flex items-center justify-between border-b pb-3">
                   <h2 className="text-base sm:text-lg font-extrabold text-rose-800">
                     {editAccId ? '✏️ LGV Kaza Raporunu Düzenle' : '🚨 LGV Kaza Raporu Girişi (Fotoğraf & Açıklama)'}
                   </h2>
-                  {editAccId && <button type="button" onClick={resetAccForm} className="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold">İptal</button>}
+                  {editAccId && (
+                    <button type="button" onClick={resetAccForm} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-extrabold">
+                      ✕ Düzenlemeyi İptal Et
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -3315,15 +4148,17 @@
                   <PhotoUploader photo={accPhoto} caption={accPhotoCap} onPhotoChange={setAccPhoto} onCaptionChange={setAccPhotoCap} label="Kaza Fotoğrafı Seç" />
                 </div>
 
-                <div className="flex justify-end">
-                  <button type="submit" className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm shadow">
-                    💾 {editAccId ? 'Kaza Raporunu Güncelle' : 'Kaza Raporunu Kaydet'}
-                  </button>
-                </div>
+                <FormActionBar
+                  isEditing={Boolean(editAccId)}
+                  onCancel={resetAccForm}
+                  saveLabel="Kaza Raporunu Kaydet"
+                  editLabel="Kaza Raporunu Güncelle"
+                  colorClass="bg-rose-600 hover:bg-rose-700"
+                />
               </form>
 
               <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
-                <h3 className="text-sm font-extrabold">Kaydedilen LGV Kaza Raporları</h3>
+                <h3 className="text-sm font-extrabold">Kaydedilen LGV Kaza Raporları (Düzenle / Sil)</h3>
                 {accidentLogs.length === 0 ? <p className="text-xs text-slate-400 py-4 text-center">Kaydedilmiş LGV kaza raporu bulunmuyor.</p> : accidentLogs.map(r => (
                   <div key={r.id} className="p-4 rounded-2xl bg-rose-50/40 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-start gap-3">
@@ -3335,13 +4170,13 @@
                           className="w-16 h-16 rounded-xl object-cover border border-rose-300 cursor-pointer shrink-0"
                         />
                       )}
-                      <div>
+                      <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="px-2.5 py-0.5 rounded-lg bg-rose-600 text-white text-xs font-black">{r.lgvCode || 'LGV Kaza'}</span>
                           <span className="text-xs font-bold text-slate-600">{isoToTR(r.date)} • {r.shift}</span>
-                          <span className="text-[11px] text-slate-500">({r.operator})</span>
+                          <AccountBadge rec={r} />
                         </div>
-                        <p className="text-xs sm:text-sm font-semibold text-slate-800 mt-1">{r.description}</p>
+                        <p className="text-xs sm:text-sm font-semibold text-slate-800">{r.description}</p>
                       </div>
                     </div>
                     <div className="flex gap-1.5 shrink-0">
@@ -3350,16 +4185,61 @@
                           Foto Gör
                         </button>
                       )}
-                      <button type="button" onClick={() => { setEditAccId(r.id); setADate(r.date); setAShift(r.shift); setLgvCode(r.lgvCode || ''); setAccDesc(r.description || ''); setAccPhoto(r.photo || ''); setAccPhotoCap(r.photoCaption || ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">
+                      <button type="button" onClick={() => startEditAccident(r)} className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">
                         Düzenle
                       </button>
-                      <button type="button" onClick={() => askDelete('Bu kaza raporu silinsin mi?', () => { setAccidentLogs(prev => prev.filter(x => x.id !== r.id)); notify('Kaza raporu silindi.'); })} className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold">
+                      <button
+                        type="button"
+                        onClick={() => askDelete('Bu kaza raporu silinsin mi?', () => {
+                          setAccidentLogs(prev => prev.filter(x => x.id !== r.id));
+                          if (editAccId === r.id) resetAccForm();
+                          notify('Kaza raporu silindi.');
+                        })}
+                        className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 border border-rose-200 text-xs font-extrabold"
+                      >
                         Sil
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {tab === 'ANALIZ' && isFormen && (
+            <div className="space-y-4">
+              <DateRangeFilterBar startDate={startDate} endDate={endDate} setStartDate={setStartDate} setEndDate={setEndDate} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">GÜNCEL HAM STOK</div><div className="text-2xl font-black text-amber-600">{formatNum(snapshot.hamM2, 0)} m² ({formatNum(snapshot.hamBoxes, 0)} Box)</div></div>
+                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">GÜNCEL PİŞMİŞ STOK</div><div className="text-2xl font-black text-teal-700">{formatNum(snapshot.pismisM2, 1)} m² ({formatNum(snapshot.pismisSehpa, 0)} Sehpa)</div></div>
+                <div className="bg-white p-4 rounded-2xl border"><div className="text-[11px] font-extrabold text-slate-500">DÖNEM LGV KAZASI</div><div className="text-2xl font-black text-rose-600">{filteredAccidents.length} Rapor</div></div>
+              </div>
+
+              <InteractiveTrendChartCard
+                selectable
+                title="Günlük LGV Ham & Pişmiş Stok Sayım Trendi (m²)"
+                series={[
+                  { key: 'hamM2', label: 'Ham Stok (m²)', unit: 'm²', color: '#d97706', invertTrend: false },
+                  { key: 'pismisM2', label: 'Pişmiş Stok (m²)', unit: 'm²', color: '#0d9488', invertTrend: false }
+                ]}
+                data={lgvDailySeries}
+              />
+
+              <ChefAuditLogCard
+                title="LGV Ham & Pişmiş Stok Veri Girişi Yapan Hesaplar"
+                records={filteredStocks}
+                renderDetail={(r) => `Ham: ${formatNum(r.totalHamM2 || 0, 0)} m² (${r.totalBoxes || 0} Box) • Pişmiş: ${formatNum(r.totalPismisM2 || 0, 1)} m² (${r.totalSehpa || 0} Sehpa)`}
+                onQuickEdit={startEditStock}
+                onQuickDelete={(r) => askDelete('Bu LGV stok kaydı silinsin mi?', () => { setStockLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
+
+              <ChefAuditLogCard
+                title="LGV Kaza Raporu Girişi Yapan Hesaplar"
+                records={filteredAccidents}
+                renderDetail={(r) => `${r.lgvCode || 'LGV'} • ${r.description || '-'}`}
+                onQuickEdit={startEditAccident}
+                onQuickDelete={(r) => askDelete('Bu LGV kaza raporu silinsin mi?', () => { setAccidentLogs(prev => prev.filter(x => x.id !== r.id)); notify('Silindi.'); })}
+              />
             </div>
           )}
         </div>
@@ -3559,8 +4439,11 @@
             {summary.accF.length > 0 && (
               <div className="space-y-1.5 pt-1">
                 {summary.accF.slice(0, 4).map(a => (
-                  <div key={a.id} className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-200 flex items-center justify-between gap-2 text-xs">
-                    <span><strong>{isoToTR(a.date)} • {a.lgvCode || 'LGV'}:</strong> {a.description}</span>
+                  <div key={a.id} className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span><strong>{isoToTR(a.date)} • {a.lgvCode || 'LGV'}:</strong> {a.description}</span>
+                      <AccountBadge rec={a} />
+                    </div>
                     {a.photo && openLightbox && (
                       <button type="button" onClick={() => openLightbox([{ url: a.photo, title: `${a.lgvCode || 'LGV'} Kaza`, caption: a.photoCaption || a.description }])} className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-extrabold shrink-0">
                         Foto
@@ -3845,7 +4728,6 @@
         if (fb && fbUser) fb.setDoc(fb.doc(fb.collection(fb.db, 'artifacts', fb.appId, 'public', 'data', 'stocks'), 'firinRollers'), next, { merge: true }).catch((e) => console.error(e));
       };
 
-      // Eğitim Sayfası PDF / Sunum / Word / Excel Dosyalarını Paralel Parçalı Yükleme (25 MB'a Kadar, İlerleme Yüzdeli)
       const uploadEduFile = async (file, onProgress) => {
         if (!fb || !fbUser) {
           notify('Bulut bağlantısı hazır değil.');
@@ -3886,7 +4768,6 @@
         }
       };
 
-      // iPhone Safari'nin async sekme engelleyicisine takılmadan PDF/Sunum/Belge açma & indirme
       const openEduFile = async (step) => {
         if (!fb || !fbUser || !step?.fileId) return;
         const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
